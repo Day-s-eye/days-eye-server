@@ -9,7 +9,7 @@ groups:
       - { name: socialSignup, method: POST, path: /auth/signup/social, auth: NONE, clients: [APP, WEB], desc: '소셜 첫 가입 완료 (약관 동의·이름 입력)', reqs: [SVR-002] }
       - { name: login, method: POST, path: /auth/login, auth: NONE, clients: [APP, WEB], desc: '아이디 로그인', reqs: [SVR-001, APP-001, WEB-001] }
       - { name: socialLogin, method: POST, path: '/auth/social/{provider}', auth: NONE, clients: [APP, WEB], desc: '구글·애플 로그인 (기존 회원은 토큰, 처음이면 가입 토큰)', reqs: [SVR-001, APP-001, WEB-001] }
-      - { name: refreshToken, method: POST, path: /auth/refresh, auth: NONE, clients: [APP, WEB], desc: '액세스 토큰 재발급', reqs: [SVR-004] }
+      - { name: refreshToken, method: POST, path: /auth/refresh, auth: NONE, clients: [APP, WEB], desc: '액세스 토큰 재발급', reqs: [SVR-004, WEB-001] }
       - { name: logout, method: POST, path: /auth/logout, auth: NONE, clients: [APP, WEB], desc: '로그아웃 (리프레시 토큰 폐기)', reqs: [SVR-004, APP-009, WEB-002] }
       - { name: sendEmailCode, method: POST, path: /auth/email-codes, auth: NONE, clients: [APP], desc: '계정 복구 인증 코드 메일 발송', reqs: [SVR-003, SVR-017, APP-003] }
       - { name: findLoginId, method: POST, path: /auth/find-id, auth: NONE, clients: [APP], desc: '아이디 찾기 (메일로 안내)', reqs: [SVR-003, APP-003] }
@@ -17,7 +17,7 @@ groups:
 
   - name: 사용자
     endpoints:
-      - { name: getMe, method: GET, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '내 정보·승인 상태 조회', reqs: [SVR-001, APP-009] }
+      - { name: getMe, method: GET, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '내 정보·승인 상태 조회', reqs: [SVR-001, APP-009, WEB-001] }
       - { name: changePassword, method: PUT, path: /users/me/password, auth: LOGIN, clients: [APP], desc: '비밀번호 변경 (모든 기기 로그아웃)', reqs: [SVR-004, APP-009] }
 
   - name: 프로젝트
@@ -33,19 +33,19 @@ groups:
     endpoints:
       - { name: uploadPage, method: POST, path: '/projects/{projectId}/pages', auth: PRODUCER, clients: [APP], desc: '사진 업로드 → 페이지 생성·OCR 작업 등록', reqs: [SVR-007, SVR-018, APP-005] }
       - { name: listPages, method: GET, path: '/projects/{projectId}/pages', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)', reqs: [SVR-008, SVR-010, APP-006, WEB-009] }
-      - { name: getPage, method: GET, path: '/pages/{pageId}', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)', reqs: [SVR-009, APP-007, WEB-010, WEB-011] }
+      - { name: getPage, method: GET, path: '/pages/{pageId}', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)', reqs: [SVR-009, APP-007, WEB-009, WEB-010, WEB-011] }
       - { name: replacePageImage, method: PUT, path: '/pages/{pageId}/image', auth: PRODUCER, clients: [APP], desc: '재촬영 (사진 교체 → OCR 재등록)', reqs: [SVR-010, SVR-018, APP-008] }
 
   - name: 검수
     endpoints:
       - { name: reviewPage, method: POST, path: '/pages/{pageId}/review', auth: PRODUCER, clients: [WEB], desc: 'O / X(사진) / X(글자) 판정', reqs: [SVR-011, WEB-011] }
       - { name: correctPageText, method: POST, path: '/pages/{pageId}/texts', auth: PRODUCER, clients: [WEB], desc: '텍스트 정정 (새 버전, 버전 충돌 검사)', reqs: [SVR-012, WEB-011] }
-      - { name: listPageTexts, method: GET, path: '/pages/{pageId}/texts', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [WEB], desc: '텍스트 버전 이력', reqs: [SVR-012] }
+      - { name: listPageTexts, method: GET, path: '/pages/{pageId}/texts', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [WEB], desc: '텍스트 버전 이력', reqs: [SVR-012, WEB-011] }
 
   - name: 제작
     endpoints:
-      - { name: completeVerification, method: POST, path: '/projects/{projectId}/verify-complete', auth: PRODUCER, clients: [WEB], desc: '검증 완료 → 메타데이터 작업 등록', reqs: [SVR-013, SVR-018, WEB-011] }
-      - { name: getMetadata, method: GET, path: '/projects/{projectId}/metadata', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [WEB], desc: '최신 DAISY 구조 (블록 json)', reqs: [SVR-014, WEB-012, WEB-013] }
+      - { name: completeVerification, method: POST, path: '/projects/{projectId}/verify-complete', auth: PRODUCER, clients: [WEB], desc: '검증 완료 → 메타데이터 작업 등록', reqs: [SVR-013, SVR-018, WEB-012] }
+      - { name: getMetadata, method: GET, path: '/projects/{projectId}/metadata', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [WEB], desc: '최신 DAISY 구조 (블록 json)', reqs: [SVR-014, WEB-009, WEB-012, WEB-013] }
       - { name: updateMetadata, method: PUT, path: '/projects/{projectId}/metadata', auth: PRODUCER, clients: [WEB], desc: 'DAISY 구조 수정 (새 버전, 버전 충돌 검사)', reqs: [SVR-014, WEB-012] }
       - { name: buildBook, method: POST, path: '/projects/{projectId}/build', auth: PRODUCER, clients: [WEB], desc: 'HWP 변환 작업 등록 (실패 시 재요청)', reqs: [SVR-015, SVR-018, WEB-012] }
       - { name: approveBook, method: POST, path: '/projects/{projectId}/final-approve', auth: FINAL_REVIEWER, clients: [WEB], desc: '최종 승인 → 완료', reqs: [SVR-015, WEB-013] }

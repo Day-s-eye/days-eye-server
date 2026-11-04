@@ -12,11 +12,13 @@
 3. 인증: Authorization: Bearer {액세스 토큰} (30분). 리프레시 토큰(14일)은 요청 본문으로 주고받고, 재발급마다 새로 발급
 4. 권한: 비회원(NONE) / 로그인(LOGIN, 미승인 포함) / 제작 담당자(PRODUCER) / 관장(FINAL_REVIEWER) / 관리자(ADMIN).
    미승인 사용자는 GET /users/me, PUT /users/me/password, POST /auth/logout만 가능 (그 외 403 NOT_APPROVED)
+   반려(REJECTED) 사용자는 인증이 필요한 모든 API에서 403 ACCOUNT_REJECTED (반려할 때 리프레시 토큰도 전부 폐기)
 5. 성공 응답: 감싸지 않고 데이터를 그대로 반환. 단, 최상위는 항상 JSON 객체 (목록도 배열을 바로 주지 않고 객체에 담음)
-6. 실패 응답: ErrorResponse { code, message, fields } 하나로 통일. 성공·실패는 HTTP 상태 코드로 구분
+6. 실패 응답: ErrorResponse { code, message, fields } 하나로 통일. 성공·실패는 HTTP 상태 코드로 구분.
+   정의되지 않은 경로나 메서드로 호출하면 404 NOT_FOUND
 7. 오류 코드: 대문자+밑줄 (예: LOGIN_ID_DUPLICATE). 모든 코드는 x-error-codes 목록에 등록
 8. JSON: 이름은 camelCase, id는 숫자(int64), 값이 없으면 필드를 빼지 않고 null, 빈 목록은 []
-9. 시각: ISO-8601, 시간대 포함 (예: 2026-10-06T14:30:00+09:00)
+9. 시각: ISO-8601, 시간대 포함, 서울 시간으로 응답 (예: 2026-10-06T14:30:00+09:00). DB에는 UTC로 저장
 10. 목록 페이징: ?page=0&size=20 → { items, page, size, totalCount }. 책 한 권의 페이지 목록은 한 번에 반환
 11. 파일 업로드: multipart/form-data, jpg·png, 10MB 이하 (확장자 + 매직 바이트 검사)
 12. 이미지 전달: 응답에 5분 유효 presigned URL / 텍스트(md) 전달: JSON 본문에 그대로
@@ -207,10 +209,14 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 409 | LOGIN_ID_DUPLICATE | 이미 사용 중인 아이디입니다 (중복) |
 | 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 (중복) |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ##### Memo
-- users(PENDING) + local_credentials 행을 한 트랜잭션으로 생성하고 관리자에게 승인 요청 메일을 보낸다.
+- users(PENDING) + local_credentials 행을 한 트랜잭션으로 생성하고, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일을 보낸다
+- (받는 사람마다 notification_logs 1행, 트랜잭션이 커밋된 뒤 발송).
 - 토큰은 발급하지 않음 (가입 후 로그인 화면으로 이동, APP-002).
+- 같은 아이디·이메일로 동시에 가입하면 하나만 성공하고 나머지는 409 (DB 중복 제약으로 판단).
+- 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정. 관리자 메일 폭주 방지).
 
 ---
 
@@ -261,7 +267,8 @@ None
 | 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 |
 
 ##### Memo
-- users(PENDING) + social_accounts 생성, 관리자 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
+- 1차 구현에서는 보류 (추후 구현).
+- users(PENDING) + social_accounts 생성, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
 
 ##### Types
 ```
@@ -324,11 +331,17 @@ None
 | 401 | INVALID_CREDENTIALS | 아이디 또는 비밀번호가 일치하지 않습니다 |
 | 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ##### Memo
 - 1) local_credentials에서 loginId로 찾음 → 2) locked_until 확인 → 3) BCrypt 대조 (실패 시 failed_login_count+1, 5회면 10분 잠금) → 4) 성공 시 실패 횟수 0, users.last_login_at 기록.
 - 미승인(PENDING)도 토큰은 발급한다 (승인 대기 안내 화면용). 반려(REJECTED)는 403.
 - 아이디가 없는 경우와 비밀번호가 틀린 경우는 같은 오류로 응답 (아이디 존재 여부 노출 방지).
+- 잠금: 5번째로 틀린 응답부터 423. 잠긴 동안은 비밀번호가 맞아도 423이고, 10분이 지나면 실패 횟수를 0부터 다시 센다.
+- 반려 여부는 비밀번호가 맞은 뒤에 확인한다 (틀린 비밀번호로 반려 여부를 알 수 없게).
+- 실패 횟수는 동시에 여러 번 틀려도 빠짐없이 센다 (DB에서 직접 +1 또는 행 잠금).
+- 없는 아이디도 BCrypt 비교를 한 번 돌려 응답 시간으로 아이디 존재가 드러나지 않게 한다.
+- 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
 
 ##### Types
 ```
@@ -393,6 +406,7 @@ None
 | 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 |
 
 ##### Memo
+- 1차 구현에서는 보류 (추후 구현). 그동안 앱·웹은 아이디 로그인만 사용한다.
 - ID 토큰 서명 검증 후 sub로 social_accounts 조회.
 - 있으면 로그인 → result=LOGGED_IN + 토큰
 - 없고, 같은 이메일의 기존 사용자가 있으며 제공자가 이메일 인증을 보장하면(email_verified) 기존 계정에 연결 후 로그인
@@ -433,7 +447,7 @@ MeResponse {
 
 - **Auth**: NONE
 - **Client**: APP, WEB
-- **Requirements**: SVR-004
+- **Requirements**: SVR-004, WEB-001
 
 ##### URL Params
 None
@@ -567,7 +581,9 @@ None
 
 ##### Memo
 - 6자리 코드를 만들어 해시만 email_codes에 저장하고 메일 발송. 유효시간 10분.
-- 같은 이메일·용도로 60초 안에 다시 요청하면 429.
+- 같은 이메일·용도로 60초 안에 다시 요청하면 429 (동시에 요청해도 코드는 하나만 발급).
+- 같은 이메일로 최근 24시간 동안 10회를 넘게 발급하면 429 (용도 합산. 코드 무작위 대입과 메일 한도 소진 방지).
+- 같은 IP에서 1분에 20회를 넘게 요청해도 429 (서버 메모리 기준, 값은 설정으로 조정).
 - 소셜 전용 가입자는 찾을 아이디·재설정할 비밀번호가 없으므로 409 NO_LOCAL_ACCOUNT.
 
 ---
@@ -610,11 +626,15 @@ None
 | 400 | CODE_MISMATCH | 인증 코드가 일치하지 않습니다 |
 | 400 | CODE_EXPIRED | 인증 코드가 만료되었습니다 |
 | 400 | CODE_ATTEMPTS_EXCEEDED | 인증 코드 입력 횟수를 초과했습니다. 코드를 다시 받아주세요 |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ##### Memo
 - 코드 확인 후 아이디 전체는 메일로 보내고(SVR-003 완료 조건), 화면에는 가린 아이디만 보여준다.
 - 코드 규칙: 이 API의 용도(FIND_ID)로 발급된 코드 중 가장 최근 것만 유효 (다른 용도 코드는 CODE_MISMATCH).
-- 사용하면 used_at을 기록해 다시 쓸 수 없음. 틀리면 attempt_count+1, 5회를 넘으면 그 코드는 무효 (CODE_ATTEMPTS_EXCEEDED).
+- 사용하면 used_at을 기록해 다시 쓸 수 없음 (동시에 제출해도 한 번만 사용됨). 틀리면 attempt_count+1.
+- 틀린 입력 5회까지는 CODE_MISMATCH, 그 뒤로는 맞아도 CODE_ATTEMPTS_EXCEEDED (코드를 다시 받아야 함).
+- 코드가 없거나 이미 쓴 코드면 CODE_MISMATCH, 10분이 지났으면 CODE_EXPIRED.
+- 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
 
 ---
 
@@ -652,11 +672,15 @@ None
 | 400 | CODE_MISMATCH | 인증 코드가 일치하지 않습니다 |
 | 400 | CODE_EXPIRED | 인증 코드가 만료되었습니다 |
 | 400 | CODE_ATTEMPTS_EXCEEDED | 인증 코드 입력 횟수를 초과했습니다. 코드를 다시 받아주세요 |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ##### Memo
-- 코드 확인 → 새 비밀번호 규칙 확인 → password_hash 변경 → 잠금·실패 횟수 초기화 → 그 사용자의 리프레시 토큰 전부 폐기 (모든 기기 로그아웃, 7.3).
+- 새 비밀번호 규칙 확인(입력 검증 단계, 코드 시도 횟수를 세지 않음) → 코드 확인 → password_hash 변경 → 잠금·실패 횟수 초기화 → 그 사용자의 리프레시 토큰 전부 폐기 (모든 기기 로그아웃, 7.3).
 - 코드 규칙: 이 API의 용도(RESET_PW)로 발급된 코드 중 가장 최근 것만 유효 (다른 용도 코드는 CODE_MISMATCH).
-- 사용하면 used_at을 기록해 다시 쓸 수 없음. 틀리면 attempt_count+1, 5회를 넘으면 그 코드는 무효 (CODE_ATTEMPTS_EXCEEDED).
+- 사용하면 used_at을 기록해 다시 쓸 수 없음 (동시에 제출해도 한 번만 사용됨). 틀리면 attempt_count+1.
+- 틀린 입력 5회까지는 CODE_MISMATCH, 그 뒤로는 맞아도 CODE_ATTEMPTS_EXCEEDED (코드를 다시 받아야 함).
+- 코드가 없거나 이미 쓴 코드면 CODE_MISMATCH, 10분이 지났으면 CODE_EXPIRED.
+- 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
 
 ---
 
@@ -670,7 +694,7 @@ None
 
 - **Auth**: LOGIN
 - **Client**: APP, WEB
-- **Requirements**: SVR-001, APP-009
+- **Requirements**: SVR-001, APP-009, WEB-001
 
 ##### URL Params
 None
@@ -702,9 +726,10 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
 
 ##### Memo
-- 미승인 사용자도 호출 가능. 앱·웹은 approvalStatus로 승인 대기 화면을 보여준다.
+- 미승인 사용자도 호출 가능. 앱·웹은 approvalStatus로 승인 대기 화면을 보여준다. 반려된 사용자는 403 ACCOUNT_REJECTED.
 
 ---
 
@@ -741,10 +766,16 @@ None
 | 400 | CURRENT_PASSWORD_MISMATCH | 현재 비밀번호가 일치하지 않습니다 (불일치) |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (8~64자, 영문·숫자·특수문자 포함) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
 | 409 | NO_LOCAL_ACCOUNT | 소셜 로그인으로 가입한 계정입니다 |
+| 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 
 ##### Memo
 - 현재 비밀번호 확인 후 새 비밀번호로 교체. 이 사용자의 리프레시 토큰 전부 폐기 → 다시 로그인 필요.
+- 현재 비밀번호가 틀리면 로그인 실패 횟수에 합산한다 (5번째로 틀린 응답부터 423, 10분 잠금).
+- 액세스 토큰을 가진 사람이 현재 비밀번호를 무작위로 맞혀 보는 것을 막기 위함.
+- 잠긴 동안은 현재 비밀번호가 맞아도 423이고, 로그인도 423 (로그인 실패로 잠긴 경우도 같음).
+- 이미 발급된 액세스 토큰은 만료(최대 30분)까지 유효하다. 반려된 사용자는 403 ACCOUNT_REJECTED.
 
 ---
 
@@ -790,10 +821,11 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
 - 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관장(FINAL_REVIEWER)·관리자(ADMIN)는 전체.
+- 1차는 단일 기관 운영을 전제로 한다 (여러 기관이 쓰게 되면 소속 기관 기준으로 범위를 좁혀야 함).
 - 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. pages 상태 집계로 계산하며 저장하지 않음.
 - 프로젝트가 없거나 검색 결과가 없으면 404가 아니라 200 + items: [] (WEB-003 '프로젝트가 없는 경우'는 화면에서 안내).
 - 삭제된 프로젝트(deleted_at 있음)는 제외한다.
@@ -899,7 +931,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
 - 제작 담당자만. 상태는 CAPTURING(촬영 중)으로 시작하고 요청자가 주인(owner)이 된다.
@@ -988,7 +1020,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
@@ -1091,7 +1123,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (ISBN 형식이 아닙니다 / 상태는 수정할 수 없습니다. 단계별 API를 사용하세요) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
@@ -1152,14 +1184,14 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (완료된 도서는 관리자만 삭제할 수 있습니다) |
 
 ##### Memo
 - 주인 또는 관리자. 완료(COMPLETED)된 도서는 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE). 완성본은 도서관 자산이라 실수로 지우지 않게 하려는 것.
 - 실제로 지우지 않고 projects.deleted_at에 시각만 기록한다 (삭제 표시 방식). 이력(다운로드 기록, 작업 시도 이력)은 남고, 필요하면 관리자가 DB에서 복구할 수 있다.
-- 한 트랜잭션으로: deleted_at 기록 → 이 프로젝트의 대기·진행 중 작업을 CANCELED로. 늦게 끝난 워커 결과는 완료 보고 규칙(아직 내 작업인지 확인)으로 버려진다.
+- 한 트랜잭션으로: deleted_at 기록 → 이 프로젝트의 대기·진행 중 작업을 CANCELED로 (끝나지 않은 시도 이력 job_attempts도 CANCELED로 닫음). 늦게 끝난 워커 결과는 완료 보고 규칙(아직 내 작업인지 확인)으로 버려진다.
 - 삭제 후에는 이 프로젝트와 하위 페이지를 모든 API가 없는 것으로 취급한다 (목록에서 제외, 조회는 404).
 - S3 파일은 바로 지우지 않는다 (정리 시점은 인프라 단계에서 결정).
 - 요구사항명세서 SVR-006에 없는 기능을 팀 합의로 추가함.
@@ -1203,7 +1235,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_FILE | 지원하지 않는 파일이거나 크기가 너무 큽니다 (jpg, png만 가능 (10MB 이하)) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
@@ -1266,7 +1298,7 @@ None
 | 400 | INVALID_FILE | 지원하지 않는 파일이거나 크기가 너무 큽니다 (jpg, png만 가능 (10MB 이하)) |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (1 이상이어야 합니다) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | SEQ_DUPLICATE | 이미 등록된 순번입니다. 사진을 바꾸려면 재촬영을 이용해 주세요 (중복) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
@@ -1332,7 +1364,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
@@ -1389,7 +1421,7 @@ PageJob {
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: APP, WEB
-- **Requirements**: SVR-009, APP-007, WEB-010, WEB-011
+- **Requirements**: SVR-009, APP-007, WEB-009, WEB-010, WEB-011
 
 ##### URL Params
 - `pageId`: number
@@ -1428,7 +1460,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ##### Memo
@@ -1522,7 +1554,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_FILE | 지원하지 않는 파일이거나 크기가 너무 큽니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
@@ -1590,7 +1622,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 | 409 | REVIEW_NOT_READY | 교열이 끝나지 않은 페이지는 판정할 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
@@ -1678,7 +1710,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 | 409 | VERSION_CONFLICT | 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요 (최신 버전은 3입니다) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
@@ -1720,7 +1752,7 @@ PageStatus =
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: WEB
-- **Requirements**: SVR-012
+- **Requirements**: SVR-012, WEB-011
 
 ##### URL Params
 - `pageId`: number
@@ -1744,7 +1776,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ##### Memo
@@ -1776,7 +1808,7 @@ TextVersion {
 
 - **Auth**: PRODUCER
 - **Client**: WEB
-- **Requirements**: SVR-013, SVR-018, WEB-011
+- **Requirements**: SVR-013, SVR-018, WEB-012
 
 ##### URL Params
 - `projectId`: number
@@ -1800,7 +1832,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | PAGES_NOT_VERIFIED | 검증이 끝나지 않은 페이지가 있습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
@@ -1838,7 +1870,7 @@ ProjectJob {
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: WEB
-- **Requirements**: SVR-014, WEB-012, WEB-013
+- **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
 ##### URL Params
 - `projectId`: number
@@ -1868,7 +1900,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
@@ -1958,7 +1990,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | VERSION_CONFLICT | 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요 (최신 버전은 3입니다) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
@@ -2038,7 +2070,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | METADATA_NOT_READY | 메타데이터가 아직 만들어지지 않았습니다 |
 | 409 | JOB_IN_PROGRESS | 이미 진행 중인 작업이 있습니다 |
@@ -2133,7 +2165,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | BOOK_FILE_CHANGED | 확인한 파일보다 새 파일이 있습니다. 다시 확인해 주세요 (최신 파일 버전은 2입니다) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
@@ -2232,7 +2264,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
@@ -2301,7 +2333,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 404 | BOOK_FILE_NOT_FOUND | 완성된 도서 파일이 없습니다 |
 | 409 | NOT_COMPLETED | 최종 승인이 끝나지 않은 도서입니다 |
@@ -2351,7 +2383,8 @@ None
 | 503 | SERVICE_UNAVAILABLE | 서버가 준비되지 않았습니다 |
 
 ##### Memo
-- 인증 없음. 배포 후 확인, CloudWatch·CloudFront 상태 점검용 (INF-001 재시작 확인, INF-004 모니터링).
+- 인증 없음. 배포 후 확인과 서버 cron 상태 확인 스크립트(1분 간격, 3회 연속 실패 시 메일)용 (INF-001 재시작 확인, INF-004 모니터링).
+- 운영(prod)의 CloudFront Origin 헤더 검증에서 제외한다 (cron은 CloudFront를 거치지 않고 서버 안에서 직접 호출).
 - DB 연결까지 확인해서 실패하면 503.
 
 ---
@@ -2396,11 +2429,11 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
 - 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터).
-- 웹에 관리자 화면이 없으면 1차로는 Swagger에서 직접 호출 (요구사항명세서 미결 사항).
+- 웹에 관리자 화면이 없으면 1차로는 Swagger(/api/swagger-ui.html, 운영에서도 CloudFront /api/*로 접근)에서 직접 호출 (요구사항명세서 미결 사항).
 
 ##### Types
 ```
@@ -2470,12 +2503,13 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
 | 409 | ALREADY_PROCESSED | 이미 승인 또는 반려된 사용자입니다 |
 
 ##### Memo
 - 관리자만. 승인 대기(PENDING) 사용자만 (이미 처리됐으면 409 ALREADY_PROCESSED, SVR-005 이미 처리된 사용자는 변경 없음).
+- 관리자 여럿이 동시에 승인·반려해도 하나만 반영되고 결과 메일도 한 번만 보낸다 (나머지는 409 ALREADY_PROCESSED).
 - 역할(제작 담당자·관장·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
 
 ---
@@ -2527,13 +2561,14 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
 | 409 | ALREADY_PROCESSED | 이미 승인 또는 반려된 사용자입니다 |
 
 ##### Memo
-- 관리자만. 승인 대기 사용자만 (이미 처리됐으면 409).
-- 반려 사유, 처리자·시각 기록 후 결과 메일 발송. 반려된 사용자는 로그인할 수 없다 (403 ACCOUNT_REJECTED).
+- 관리자만. 승인 대기 사용자만 (이미 처리됐으면 409). 동시에 처리해도 하나만 반영된다.
+- 반려 사유, 처리자·시각 기록, 그 사용자의 리프레시 토큰 전부 폐기 후 결과 메일 발송.
+- 반려된 사용자는 로그인할 수 없고, 이미 받은 액세스 토큰으로도 모든 인증 API가 403 ACCOUNT_REJECTED.
 
 ---
 
@@ -2576,7 +2611,7 @@ None
 | --- | --- | --- |
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
 - 관리자만. 최근 등록 순. 실패 작업은 status=FAILED (SVR-020 실패 작업 확인).
@@ -2657,7 +2692,7 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | JOB_NOT_FOUND | 작업을 찾을 수 없습니다 |
 | 409 | JOB_NOT_RETRYABLE | 다시 처리할 수 없는 작업입니다 (이미 재촬영되어 다른 사진이 현재 사진입니다) |
 | 409 | JOB_IN_PROGRESS | 이미 진행 중인 작업이 있습니다 |
@@ -2666,7 +2701,8 @@ None
 - 관리자만. FAILED 작업만 (SVR-020 실패 작업 재처리).
 - 대상이 아직 그 작업을 기다리는 상태여야 한다. 페이지 작업은 같은 사진이 현재 사진이고 다음 단계로 넘어가지 않았을 때, 메타데이터 작업은 프로젝트가 METADATA_RUNNING일 때. HWP 변환 실패는 제작 담당자가 변환을 다시 요청하는 방식이라 여기서 받지 않는다. 조건이 안 맞으면 409 JOB_NOT_RETRYABLE.
 - 같은 대상에 진행 중인 작업이 있으면 409 JOB_IN_PROGRESS.
-- PENDING으로 되돌리고 시도 횟수를 0으로 초기화한다. 이전 시도 이력은 그대로 남는다.
+- PENDING으로 되돌린다. 시도 횟수(attempts)는 그대로 두고 최대 시도 횟수를 attempts + 3으로 늘린다 (시도 이력 번호가 4, 5, 6으로 이어져 job_attempts 중복이 생기지 않음).
+- available_at은 지금으로, worker_id·locked_at·heartbeat_at·finished_at은 비운다. 이전 시도 이력은 그대로 남는다.
 
 ##### Types
 ```
@@ -2734,11 +2770,11 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
-| 403 | NOT_APPROVED, FORBIDDEN | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
 - 관리자만. 사용자 승인 상태별, 프로젝트 진행 단계별, 작업 상태별 수 (3.3.2 관리자 전체 현황).
-- 대기 작업 수(jobsByStatus.PENDING)는 CloudWatch 알림(INF-004)과 같은 기준.
+- 대기 작업 수(jobsByStatus.PENDING)는 운영 모니터링(INF-004)에서 보는 값과 같은 기준.
 - 삭제된 프로젝트는 집계에서 제외한다.
 
 ---

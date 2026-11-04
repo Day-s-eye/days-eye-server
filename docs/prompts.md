@@ -25,9 +25,10 @@ CLAUDE.md와 docs/ 아래 문서(openapi.yaml, ALL_APIS.md, days_eye_erd.dbml, �
 ```
 CLAUDE.md 작업 순서 1단계를 진행해.
 - Spring Boot 프로젝트 생성 (Java 21, Gradle Groovy, Jar, application.yml, 패키지 com.dayseye.server, CLAUDE.md의 의존성 목록)
-- docker-compose.yml: MySQL 8 + MinIO. 한 명령으로 뜨고 데이터는 볼륨에 유지
+- docker-compose.yml: MySQL 8.4 + MinIO. 한 명령으로 뜨고 데이터는 볼륨에 유지
 - application.yml을 local/prod 프로필로 분리. prod 값은 전부 환경변수, 기본값 없음
 - Flyway V1__init.sql: docs/erd/days_eye_erd.dbml의 15개 테이블. 각 테이블 Note에 적힌 추가 제약(복합 외래키, active_key 생성 컬럼, CHECK)을 반드시 포함
+- 시각은 UTC로 저장 (JDBC 연결 시간대 UTC), 모든 updated_at에 ON UPDATE CURRENT_TIMESTAMP
 - V2__seed_admin.sql: 첫 ADMIN 계정 (비밀번호 해시는 환경변수)
 - GET /api/v1/health (명세의 HealthResponse대로, DB 연결 확인 포함)
 - docker-compose.prod.yml (api + worker 3개 자리, RDS·S3·SMTP는 환경변수, restart: always, 로그 회전 설정), .env.example (필요한 환경변수 이름만)
@@ -43,30 +44,32 @@ CLAUDE.md 작업 순서 2단계(공통 모듈)를 진행해.
 - 오류 응답 { code, message, fields } + 전역 예외 핸들러. 오류 코드는 openapi.yaml의 x-error-codes를 enum으로 옮기고 상태 코드·메시지를 그대로 사용
 - 입력 검증 오류(@Valid)를 fields 배열로 변환
 - JWT 발급·검증 필터 (액세스 30분), 리프레시 토큰 저장소(해시만 저장, 회전, 폐기)
-- 권한 게이트: 역할(PRODUCER/FINAL_REVIEWER/ADMIN)과 승인 상태. 미승인은 /users/me, /users/me/password, /auth/logout만 허용하고 그 외 403 NOT_APPROVED
+- 권한 게이트: 역할(PRODUCER/FINAL_REVIEWER/ADMIN)과 승인 상태를 요청마다 DB에서 확인. 미승인은 /users/me, /users/me/password, /auth/logout만 허용하고 그 외 403 NOT_APPROVED, 반려는 모든 인증 API 403 ACCOUNT_REJECTED
+- 정의되지 않은 경로·메서드는 404 NOT_FOUND JSON
 - 요청 ID(MDC) JSON 로깅, 비밀번호·토큰 마스킹
-- springdoc 설정: /swagger-ui.html에서 명세와 같은 경로로 보이게
+- springdoc 설정: /api/swagger-ui.html, /api/v3/api-docs에서 명세와 같은 경로로 보이게 (운영에서도 CloudFront /api/*로 접근)
+- 필터 단계 오류(JWT·승인 게이트·CloudFront 헤더)도 같은 ErrorResponse로, 인증 없는 API는 만료 토큰을 무시 (CLAUDE.md "구현 주의")
 - S3 클라이언트 (local은 MinIO endpoint), presigned URL 5분 발급 유틸
-- 메일 발송 인터페이스 (local 프로필은 로그 출력, prod는 Gmail SMTP)
-- prod 프로필에서만 동작하는 CloudFront Origin 헤더 검증 필터 (헤더 값이 환경변수와 다르면 403)
+- 메일 발송 인터페이스 (local 프로필은 로그 출력, prod는 Gmail SMTP). notification_logs에 받는 사람마다 기록, 커밋 후 비동기 발송, 실패 시 바로 최대 3회 재시도
+- prod 프로필에서만 동작하는 CloudFront Origin 헤더 검증 필터 (헤더 값이 환경변수와 다르면 403, /api/v1/health는 제외)
 단위 테스트: 예외 핸들러 응답 형식, JWT 만료, 승인 게이트.
 ```
 
 확인: 없는 경로 호출 시 404 JSON, 토큰 없이 호출 시 401 JSON, 테스트 통과.
 
-## 4단계: 인증·사용자 API 11개
+## 4단계: 인증·사용자 API 9개 (소셜 로그인 보류)
 
 ```
-CLAUDE.md 작업 순서 3단계를 진행해. docs/api/openapi.yaml의 인증(9개)·사용자(2개) API를 구현해.
+CLAUDE.md 작업 순서 3단계를 진행해. docs/api/openapi.yaml의 인증 7개(소셜 로그인 2개는 보류)·사용자 2개 API를 구현해.
 각 API의 description(처리 규칙)을 그대로 따르고, 특히:
 - 가입: 아이디·이메일 중복 409, 승인 대기 상태, 관리자 메일
-- 로그인: 5회 연속 실패 시 10분 잠금(423), 반려 계정 403, 마지막 로그인 기록
-- 소셜 로그인: Google·Apple ID 토큰 서명 검증(공개키 캐싱), 처음이면 가입 토큰 반환
+- 로그인: 5회 연속 실패 시 10분 잠금(423), 반려 계정 403, 마지막 로그인 기록. 비밀번호 변경에서 현재 비밀번호를 틀린 것도 같은 횟수에 합산
 - 토큰 재발급: 리프레시 토큰 회전, 폐기된 토큰이면 401
 - 계정 복구: 코드는 용도별·1회용·5회 제한·10분 유효, 60초 내 재요청 429
+- 동시성: 중복 가입은 DB 중복 제약으로 409, 실패 횟수·코드 사용·토큰 회전은 조건부 UPDATE (CLAUDE.md "확정된 구현 결정")
 - 비밀번호 변경·재설정: 그 사용자의 리프레시 토큰 전부 폐기
 통합 테스트(Testcontainers MySQL): 가입 → 로그인 → 내 정보 → 토큰 갱신 → 로그아웃 → 폐기된 토큰으로 갱신 시 401.
-끝나면 /v3/api-docs 출력과 openapi.yaml의 인증 그룹을 경로·상태 코드·응답 필드 기준으로 비교한 표를 보여줘.
+끝나면 /v3/api-docs 출력과 openapi.yaml의 인증 그룹을 경로·상태 코드·응답 필드 기준으로 비교한 표를 보여줘 (소셜 2개는 보류로 표시).
 ```
 
 확인: Swagger에서 직접 가입·로그인 해보기. 비교 표에서 다른 항목이 없는지.

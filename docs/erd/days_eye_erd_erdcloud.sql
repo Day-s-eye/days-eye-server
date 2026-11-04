@@ -3,7 +3,7 @@
 CREATE TABLE `users` (
 	`id`	BIGINT	NOT NULL,
 	`name`	VARCHAR(50)	NOT NULL	COMMENT '소셜 가입 시 추가 정보 입력 단계에서 확인',
-	`email`	VARCHAR(255)	NOT NULL,
+	`email`	VARCHAR(255)	NOT NULL	COMMENT '소문자로 저장 (앞뒤 공백 제거)',
 	`org`	VARCHAR(100)	NULL	COMMENT '소속 기관 (SVR-005)',
 	`approval_status`	VARCHAR(30)	NOT NULL	DEFAULT 'PENDING'	COMMENT '[PENDING|APPROVED|REJECTED]',
 	`role`	VARCHAR(30)	NULL	COMMENT '[PRODUCER|FINAL_REVIEWER|ADMIN] 승인 시 관리자가 지정. 미승인이면 null',
@@ -13,17 +13,17 @@ CREATE TABLE `users` (
 	`terms_agreed_at`	DATETIME	NOT NULL	COMMENT '소셜 가입도 약관 동의 단계를 거침',
 	`last_login_at`	DATETIME	NULL	COMMENT '로그인 방식과 관계없이 기록 (SVR-001)',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
-	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
 
 CREATE TABLE `local_credentials` (
 	`user_id`	BIGINT	NOT NULL	COMMENT 'users.id와 1:1. 아이디로 가입한 사람만 행이 있음',
 	`login_id`	VARCHAR(50)	NOT NULL,
 	`password_hash`	VARCHAR(100)	NOT NULL	COMMENT 'BCrypt',
-	`failed_login_count`	INT	NOT NULL	DEFAULT 0,
+	`failed_login_count`	INT	NOT NULL	DEFAULT 0	COMMENT '로그인·비밀번호 변경에서 비밀번호가 틀리면 +1. 5회면 10분 잠금. 성공·재설정·잠금 만료 시 0',
 	`locked_until`	DATETIME	NULL	COMMENT '연속 실패 잠금 (SVR-001)',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
-	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
 
 CREATE TABLE `social_accounts` (
@@ -39,7 +39,7 @@ CREATE TABLE `refresh_tokens` (
 	`user_id`	BIGINT	NOT NULL,
 	`token_hash`	CHAR(64)	NOT NULL	COMMENT 'SHA-256. 원문은 저장하지 않음',
 	`expires_at`	DATETIME	NOT NULL	COMMENT '발급 + 14일',
-	`revoked_at`	DATETIME	NULL	COMMENT '로그아웃, 비밀번호 변경 시 기록',
+	`revoked_at`	DATETIME	NULL	COMMENT '로그아웃, 재발급(회전), 비밀번호 변경·재설정, 가입 반려 시 기록',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -68,7 +68,7 @@ CREATE TABLE `projects` (
 	`final_approved_at`	DATETIME	NULL,
 	`deleted_at`	DATETIME	NULL	COMMENT '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 모든 API에서 없는 것으로 취급',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
-	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
 
 CREATE TABLE `pages` (
@@ -83,7 +83,7 @@ CREATE TABLE `pages` (
 	`detected_page_no`	VARCHAR(20)	NULL	COMMENT '현재 사진의 OCR이 찾은 쪽번호 (AI-003). 인쇄 번호 없으면 null',
 	`proof_skipped`	BOOLEAN	NOT NULL	DEFAULT false	COMMENT '교열 반복 실패로 OCR 결과를 그대로 넘긴 경우 (AI-005)',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
-	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
 
 CREATE TABLE `page_images` (
@@ -94,6 +94,21 @@ CREATE TABLE `page_images` (
 	`thumb_key`	VARCHAR(512)	NOT NULL,
 	`capture_mode`	VARCHAR(30)	NOT NULL	COMMENT '[SINGLE|DOUBLE] 1쪽 사진인지, 2쪽 사진을 앱이 잘라 보낸 것인지',
 	`uploaded_by`	BIGINT	NOT NULL,
+	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `page_texts` (
+	`id`	BIGINT	NOT NULL,
+	`page_id`	BIGINT	NOT NULL,
+	`version`	INT	NOT NULL	COMMENT '페이지 안에서 1부터 증가. 최신 = 유효한 것 중 최대',
+	`kind`	VARCHAR(30)	NOT NULL	COMMENT '[OCR|PROOF|HUMAN]',
+	`image_id`	BIGINT	NOT NULL	COMMENT '어느 사진에서 나온 텍스트인지. pages.current_image_id와 다르면 이전 사진의 결과',
+	`base_version`	INT	NULL	COMMENT 'HUMAN 정정 시 기준 버전 (SVR-012 충돌 검사)',
+	`md_key`	VARCHAR(512)	NOT NULL,
+	`meta_key`	VARCHAR(512)	NULL	COMMENT 'json: 신뢰도, 쪽번호, 줄 좌표 등',
+	`confidence`	DECIMAL(5,4)	NULL	COMMENT '목록 표시용으로 json에서 복사',
+	`job_id`	BIGINT	NULL	COMMENT 'OCR, PROOF일 때',
+	`created_by`	BIGINT	NULL	COMMENT 'HUMAN일 때',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -117,7 +132,7 @@ CREATE TABLE `jobs` (
 	`finished_at`	DATETIME	NULL	COMMENT 'DONE, FAILED, CANCELED가 된 시각',
 	`last_error`	TEXT	NULL	COMMENT '마지막 실패 사유. 시도별 사유는 job_attempts',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
-	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
 
 CREATE TABLE `job_attempts` (
@@ -129,21 +144,6 @@ CREATE TABLE `job_attempts` (
 	`finished_at`	DATETIME	NULL	COMMENT '끝나지 않았으면 null',
 	`result`	VARCHAR(30)	NULL	COMMENT '[SUCCESS|FAILED|TIMEOUT|CANCELED] 진행 중이면 null',
 	`error_message`	TEXT	NULL
-);
-
-CREATE TABLE `page_texts` (
-	`id`	BIGINT	NOT NULL,
-	`page_id`	BIGINT	NOT NULL,
-	`version`	INT	NOT NULL	COMMENT '페이지 안에서 1부터 증가. 최신 = 유효한 것 중 최대',
-	`kind`	VARCHAR(30)	NOT NULL	COMMENT '[OCR|PROOF|HUMAN]',
-	`image_id`	BIGINT	NOT NULL	COMMENT '어느 사진에서 나온 텍스트인지. pages.current_image_id와 다르면 이전 사진의 결과',
-	`base_version`	INT	NULL	COMMENT 'HUMAN 정정 시 기준 버전 (SVR-012 충돌 검사)',
-	`md_key`	VARCHAR(512)	NOT NULL,
-	`meta_key`	VARCHAR(512)	NULL	COMMENT 'json: 신뢰도, 쪽번호, 줄 좌표 등',
-	`confidence`	DECIMAL(5,4)	NULL	COMMENT '목록 표시용으로 json에서 복사',
-	`job_id`	BIGINT	NULL	COMMENT 'OCR, PROOF일 때',
-	`created_by`	BIGINT	NULL	COMMENT 'HUMAN일 때',
-	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE `metadata_versions` (
@@ -197,9 +197,9 @@ ALTER TABLE `email_codes` ADD CONSTRAINT `PK_EMAIL_CODES` PRIMARY KEY (`id`);
 ALTER TABLE `projects` ADD CONSTRAINT `PK_PROJECTS` PRIMARY KEY (`id`);
 ALTER TABLE `pages` ADD CONSTRAINT `PK_PAGES` PRIMARY KEY (`id`);
 ALTER TABLE `page_images` ADD CONSTRAINT `PK_PAGE_IMAGES` PRIMARY KEY (`id`);
+ALTER TABLE `page_texts` ADD CONSTRAINT `PK_PAGE_TEXTS` PRIMARY KEY (`id`);
 ALTER TABLE `jobs` ADD CONSTRAINT `PK_JOBS` PRIMARY KEY (`id`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `PK_JOB_ATTEMPTS` PRIMARY KEY (`id`);
-ALTER TABLE `page_texts` ADD CONSTRAINT `PK_PAGE_TEXTS` PRIMARY KEY (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `PK_METADATA_VERSIONS` PRIMARY KEY (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `PK_BOOK_FILES` PRIMARY KEY (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `PK_EXPORT_LOGS` PRIMARY KEY (`id`);
@@ -211,9 +211,9 @@ ALTER TABLE `social_accounts` ADD CONSTRAINT `UQ_social_accounts_1` UNIQUE (`pro
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `UQ_refresh_tokens_1` UNIQUE (`token_hash`);
 ALTER TABLE `pages` ADD CONSTRAINT `UQ_pages_1` UNIQUE (`project_id`, `seq`);
 ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_1` UNIQUE (`page_id`, `version`);
+ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `jobs` ADD CONSTRAINT `UQ_jobs_1` UNIQUE (`active_key`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `UQ_job_attempts_1` UNIQUE (`job_id`, `attempt_no`);
-ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `UQ_metadata_versions_1` UNIQUE (`project_id`, `version`);
 ALTER TABLE `book_files` ADD CONSTRAINT `UQ_book_files_1` UNIQUE (`project_id`, `version`);
 
