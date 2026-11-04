@@ -969,7 +969,7 @@ ProjectJob {
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: APP, WEB
-- **Requirements**: SVR-006, APP-004, WEB-004, WEB-013
+- **Requirements**: SVR-006, APP-004, WEB-004
 
 ##### URL Params
 - `projectId`: number
@@ -1337,7 +1337,7 @@ PageJob {
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: APP, WEB
-- **Requirements**: SVR-008, SVR-010, APP-006, WEB-009, WEB-010, WEB-011
+- **Requirements**: SVR-008, SVR-010, APP-006, WEB-009
 
 ##### URL Params
 - `projectId`: number
@@ -1808,7 +1808,7 @@ TextVersion {
 
 - **Auth**: PRODUCER
 - **Client**: WEB
-- **Requirements**: SVR-013, SVR-018, WEB-011
+- **Requirements**: SVR-013, SVR-018, WEB-012
 
 ##### URL Params
 - `projectId`: number
@@ -1870,7 +1870,7 @@ ProjectJob {
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: WEB
-- **Requirements**: SVR-014, WEB-012, WEB-013
+- **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
 ##### URL Params
 - `projectId`: number

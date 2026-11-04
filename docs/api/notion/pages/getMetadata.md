@@ -6,7 +6,7 @@
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: WEB
-- **Requirements**: SVR-014, WEB-012, WEB-013
+- **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
 ## URL Params
 - `projectId`: number

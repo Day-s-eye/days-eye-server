@@ -995,7 +995,7 @@ paths:
         - 막는 조건 (SVR-013): 페이지가 없음, O 판정이 안 된 페이지, 재촬영 대기 페이지, 1부터 마지막 순번 사이의 빈 순번(촬영 누락). 하나라도 있으면 409 PAGES_NOT_VERIFIED + 해당 목록.
         - 통과하면 한 트랜잭션으로 프로젝트를 METADATA_RUNNING으로 바꾸고 METADATA 작업 등록 (SVR-018). 이 시점부터 페이지 텍스트는 고정된다.
         - 작업이 실패하면 프로젝트는 METADATA_RUNNING에 머물고 상세의 currentJob이 FAILED로 보인다. 재처리는 관리자 작업 재처리 API로.
-      x-requirements: [SVR-013, SVR-018, WEB-011]
+      x-requirements: [SVR-013, SVR-018, WEB-012]
       responses:
         '202':
           description: 메타데이터 작업 등록

@@ -26,10 +26,10 @@
 
 ## 기술 스택과 고정된 설정
 
-- Java 21, Spring Boot 3.x (SNAPSHOT·M 버전 금지), Gradle(Groovy), 패키징 Jar, 설정은 `application.yml`
+- Java 21, Spring Boot 4.1.x (현재 4.1.2, SNAPSHOT·M·RC 금지. 3.5는 2026-06-30에 무료 지원 종료라 쓰지 않음), Gradle(Groovy), 패키징 Jar, 설정은 `application.yml`
 - 패키지: `com.dayseye.server`
 - 의존성: Spring Web, Validation, Spring Data JPA, MySQL Driver, Flyway, Spring Security, Lombok, springdoc-openapi, JWT(jjwt), AWS SDK v2 (S3), Spring Mail, Testcontainers
-- DB: MySQL 8 (로컬은 docker compose, 운영은 RDS). ORM은 JPA지만 **스키마는 Flyway가 만든다.** `ddl-auto`는 `validate`만 허용
+- DB: MySQL 8.4 LTS (로컬은 docker compose `mysql:8.4`, 운영은 RDS MySQL 8.4. 8.0은 RDS 표준 지원이 2026-07-31에 끝나 추가 요금). ORM은 JPA지만 **스키마는 Flyway가 만든다.** `ddl-auto`는 `validate`만 허용
 - 파일 저장: S3 (로컬은 MinIO, AWS SDK의 endpoint 설정만 다름)
 - 프로필: `local`(docker compose MySQL + MinIO, 메일은 로그 출력), `prod`(RDS, S3, Gmail SMTP). 운영 값은 전부 환경변수 `${...}`로 받고 기본값 없음 → 빠지면 시작 실패. 운영 EC2에서는 `.env` 파일(권한 600, git 제외)로 넣는다 (SSM 사용 안 함)
 - 운영 환경(확정): EC2 1대 + docker compose(api, worker-ocr, worker-proof, worker-daisy), CloudFront 기본 도메인이 HTTPS 진입점(`/api/*` → EC2 80, `/*` → S3 웹 버킷), RDS Single-AZ, S3 2개(서비스 파일·웹), EC2 IAM Role로 S3 접근, SSH는 팀 IP만. 외부 모니터링 서비스 없이 서버 로그 파일(30일 회전)과 `/health` 상태 확인 스크립트 사용. 자세한 내용은 `docs/infra/인프라_변경_정리.md`
@@ -129,7 +129,7 @@ com.dayseye.server
 
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 
-- 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8) + Flyway + validate 기동 테스트를 1단계에 넣는다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
+- 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
 - 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2 4GB)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE

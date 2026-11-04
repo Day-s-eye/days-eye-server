@@ -24,7 +24,7 @@ groups:
     endpoints:
       - { name: listProjects, method: GET, path: /projects, auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '목록 (검색·정렬·진행률)', reqs: [SVR-006, APP-004, WEB-003] }
       - { name: createProject, method: POST, path: /projects, auth: PRODUCER, clients: [APP, WEB], desc: '생성 (촬영 중 상태로 시작)', reqs: [SVR-006, APP-004, WEB-007] }
-      - { name: getProject, method: GET, path: '/projects/{projectId}', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물)', reqs: [SVR-006, APP-004, WEB-004, WEB-013] }
+      - { name: getProject, method: GET, path: '/projects/{projectId}', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물)', reqs: [SVR-006, APP-004, WEB-004] }
       - { name: updateProject, method: PATCH, path: '/projects/{projectId}', auth: PRODUCER, clients: [APP, WEB], desc: '도서 정보 수정', reqs: [SVR-006, APP-004, WEB-005] }
       - { name: deleteProject, method: DELETE, path: '/projects/{projectId}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '프로젝트 삭제 (삭제 표시 방식, 완료 도서는 관리자만)', reqs: [SVR-006, WEB-008] }
       - { name: uploadProjectCover, method: PUT, path: '/projects/{projectId}/cover', auth: PRODUCER, clients: [WEB], desc: '표지 이미지 업로드', reqs: [WEB-005] }
@@ -32,7 +32,7 @@ groups:
   - name: 페이지
     endpoints:
       - { name: uploadPage, method: POST, path: '/projects/{projectId}/pages', auth: PRODUCER, clients: [APP], desc: '사진 업로드 → 페이지 생성·OCR 작업 등록', reqs: [SVR-007, SVR-018, APP-005] }
-      - { name: listPages, method: GET, path: '/projects/{projectId}/pages', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)', reqs: [SVR-008, SVR-010, APP-006, WEB-009, WEB-010, WEB-011] }
+      - { name: listPages, method: GET, path: '/projects/{projectId}/pages', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)', reqs: [SVR-008, SVR-010, APP-006, WEB-009] }
       - { name: getPage, method: GET, path: '/pages/{pageId}', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [APP, WEB], desc: '페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)', reqs: [SVR-009, APP-007, WEB-009, WEB-010, WEB-011] }
       - { name: replacePageImage, method: PUT, path: '/pages/{pageId}/image', auth: PRODUCER, clients: [APP], desc: '재촬영 (사진 교체 → OCR 재등록)', reqs: [SVR-010, SVR-018, APP-008] }
 
@@ -44,8 +44,8 @@ groups:
 
   - name: 제작
     endpoints:
-      - { name: completeVerification, method: POST, path: '/projects/{projectId}/verify-complete', auth: PRODUCER, clients: [WEB], desc: '검증 완료 → 메타데이터 작업 등록', reqs: [SVR-013, SVR-018, WEB-011] }
-      - { name: getMetadata, method: GET, path: '/projects/{projectId}/metadata', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [WEB], desc: '최신 DAISY 구조 (블록 json)', reqs: [SVR-014, WEB-012, WEB-013] }
+      - { name: completeVerification, method: POST, path: '/projects/{projectId}/verify-complete', auth: PRODUCER, clients: [WEB], desc: '검증 완료 → 메타데이터 작업 등록', reqs: [SVR-013, SVR-018, WEB-012] }
+      - { name: getMetadata, method: GET, path: '/projects/{projectId}/metadata', auth: 'PRODUCER,FINAL_REVIEWER,ADMIN', clients: [WEB], desc: '최신 DAISY 구조 (블록 json)', reqs: [SVR-014, WEB-009, WEB-012, WEB-013] }
       - { name: updateMetadata, method: PUT, path: '/projects/{projectId}/metadata', auth: PRODUCER, clients: [WEB], desc: 'DAISY 구조 수정 (새 버전, 버전 충돌 검사)', reqs: [SVR-014, WEB-012] }
       - { name: buildBook, method: POST, path: '/projects/{projectId}/build', auth: PRODUCER, clients: [WEB], desc: 'HWP 변환 작업 등록 (실패 시 재요청)', reqs: [SVR-015, SVR-018, WEB-012] }
       - { name: approveBook, method: POST, path: '/projects/{projectId}/final-approve', auth: FINAL_REVIEWER, clients: [WEB], desc: '최종 승인 → 완료', reqs: [SVR-015, WEB-013] }

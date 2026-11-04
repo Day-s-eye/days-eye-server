@@ -13,9 +13,9 @@
 
 ## 기술 스택
 
-- Java 21, Spring Boot 3.x, Gradle
+- Java 21, Spring Boot 4.1, Gradle
 - Spring Web, Validation, Data JPA, Security, JWT, springdoc-openapi
-- MySQL 8 + Flyway (스키마는 Flyway가 관리)
+- MySQL 8.4 + Flyway (스키마는 Flyway가 관리)
 - 파일 저장: S3 (로컬은 MinIO)
 - 테스트: JUnit 5, Testcontainers
 

@@ -13,19 +13,19 @@
 | changePassword | PUT | /api/v1/users/me/password | LOGIN | APP | 비밀번호 변경 (모든 기기 로그아웃) | 사용자 | SVR-004, APP-009 | Yes | No | No |  |
 | listProjects | GET | /api/v1/projects | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 목록 (검색·정렬·진행률) | 프로젝트 | SVR-006, APP-004, WEB-003 | Yes | No | No |  |
 | createProject | POST | /api/v1/projects | PRODUCER | APP, WEB | 생성 (촬영 중 상태로 시작) | 프로젝트 | SVR-006, APP-004, WEB-007 | Yes | No | No |  |
-| getProject | GET | /api/v1/projects/{projectId} | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) | 프로젝트 | SVR-006, APP-004, WEB-004, WEB-013 | Yes | No | No |  |
+| getProject | GET | /api/v1/projects/{projectId} | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) | 프로젝트 | SVR-006, APP-004, WEB-004 | Yes | No | No |  |
 | updateProject | PATCH | /api/v1/projects/{projectId} | PRODUCER | APP, WEB | 도서 정보 수정 | 프로젝트 | SVR-006, APP-004, WEB-005 | Yes | No | No |  |
 | deleteProject | DELETE | /api/v1/projects/{projectId} | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (삭제 표시 방식, 완료 도서는 관리자만) | 프로젝트 | SVR-006, WEB-008 | Yes | No | No |  |
 | uploadProjectCover | PUT | /api/v1/projects/{projectId}/cover | PRODUCER | WEB | 표지 이미지 업로드 | 프로젝트 | WEB-005 | Yes | No | No |  |
 | uploadPage | POST | /api/v1/projects/{projectId}/pages | PRODUCER | APP | 사진 업로드 → 페이지 생성·OCR 작업 등록 | 페이지 | SVR-007, SVR-018, APP-005 | Yes | No | No |  |
-| listPages | GET | /api/v1/projects/{projectId}/pages | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) | 페이지 | SVR-008, SVR-010, APP-006, WEB-009, WEB-010, WEB-011 | Yes | No | No |  |
+| listPages | GET | /api/v1/projects/{projectId}/pages | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) | 페이지 | SVR-008, SVR-010, APP-006, WEB-009 | Yes | No | No |  |
 | getPage | GET | /api/v1/pages/{pageId} | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) | 페이지 | SVR-009, APP-007, WEB-009, WEB-010, WEB-011 | Yes | No | No |  |
 | replacePageImage | PUT | /api/v1/pages/{pageId}/image | PRODUCER | APP | 재촬영 (사진 교체 → OCR 재등록) | 페이지 | SVR-010, SVR-018, APP-008 | Yes | No | No |  |
 | reviewPage | POST | /api/v1/pages/{pageId}/review | PRODUCER | WEB | O / X(사진) / X(글자) 판정 | 검수 | SVR-011, WEB-011 | Yes | No | No |  |
 | correctPageText | POST | /api/v1/pages/{pageId}/texts | PRODUCER | WEB | 텍스트 정정 (새 버전, 버전 충돌 검사) | 검수 | SVR-012, WEB-011 | Yes | No | No |  |
 | listPageTexts | GET | /api/v1/pages/{pageId}/texts | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 텍스트 버전 이력 | 검수 | SVR-012, WEB-011 | Yes | No | No |  |
-| completeVerification | POST | /api/v1/projects/{projectId}/verify-complete | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 | 제작 | SVR-013, SVR-018, WEB-011 | Yes | No | No |  |
-| getMetadata | GET | /api/v1/projects/{projectId}/metadata | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) | 제작 | SVR-014, WEB-012, WEB-013 | Yes | No | No |  |
+| completeVerification | POST | /api/v1/projects/{projectId}/verify-complete | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 | 제작 | SVR-013, SVR-018, WEB-012 | Yes | No | No |  |
+| getMetadata | GET | /api/v1/projects/{projectId}/metadata | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) | 제작 | SVR-014, WEB-009, WEB-012, WEB-013 | Yes | No | No |  |
 | updateMetadata | PUT | /api/v1/projects/{projectId}/metadata | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) | 제작 | SVR-014, WEB-012 | Yes | No | No |  |
 | buildBook | POST | /api/v1/projects/{projectId}/build | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) | 제작 | SVR-015, SVR-018, WEB-012 | Yes | No | No |  |
 | approveBook | POST | /api/v1/projects/{projectId}/final-approve | FINAL_REVIEWER | WEB | 최종 승인 → 완료 | 제작 | SVR-015, WEB-013 | Yes | No | No |  |

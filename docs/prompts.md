@@ -25,7 +25,7 @@ CLAUDE.md와 docs/ 아래 문서(openapi.yaml, ALL_APIS.md, days_eye_erd.dbml, �
 ```
 CLAUDE.md 작업 순서 1단계를 진행해.
 - Spring Boot 프로젝트 생성 (Java 21, Gradle Groovy, Jar, application.yml, 패키지 com.dayseye.server, CLAUDE.md의 의존성 목록)
-- docker-compose.yml: MySQL 8 + MinIO. 한 명령으로 뜨고 데이터는 볼륨에 유지
+- docker-compose.yml: MySQL 8.4 + MinIO. 한 명령으로 뜨고 데이터는 볼륨에 유지
 - application.yml을 local/prod 프로필로 분리. prod 값은 전부 환경변수, 기본값 없음
 - Flyway V1__init.sql: docs/erd/days_eye_erd.dbml의 15개 테이블. 각 테이블 Note에 적힌 추가 제약(복합 외래키, active_key 생성 컬럼, CHECK)을 반드시 포함
 - 시각은 UTC로 저장 (JDBC 연결 시간대 UTC), 모든 updated_at에 ON UPDATE CURRENT_TIMESTAMP

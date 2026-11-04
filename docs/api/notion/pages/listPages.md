@@ -6,7 +6,7 @@
 
 - **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
 - **Client**: APP, WEB
-- **Requirements**: SVR-008, SVR-010, APP-006, WEB-009, WEB-010, WEB-011
+- **Requirements**: SVR-008, SVR-010, APP-006, WEB-009
 
 ## URL Params
 - `projectId`: number
