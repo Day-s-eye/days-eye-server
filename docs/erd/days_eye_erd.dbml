@@ -13,6 +13,11 @@ Project days_eye {
   - projects/{projectId}/pages/{pageId}/texts/v{version}.md | v{version}.json
   - projects/{projectId}/metadata/v{version}.json   (metadata_versions)
   - projects/{projectId}/books/v{version}.hwpx      (book_files)
+  - projects/{projectId}/cover.{jpg|png}            (projects.cover_key, 교체 시 덮어씀)
+
+  시각·자동 갱신 규칙 (서버·워커 공통)
+  - datetime 컬럼은 전부 UTC로 저장. API는 서울 시간(+09:00)으로 바꿔 응답. 워커도 DB 연결 시 time_zone '+00:00'으로 맞춤
+  - updated_at 컬럼은 Flyway에서 ON UPDATE CURRENT_TIMESTAMP 추가 → 서버든 워커든 행을 바꾸면 자동 갱신 (웹 폴링 updatedSince의 기준)
   '''
 }
 
@@ -114,7 +119,7 @@ enum notification_status {
 Table users {
   id bigint [pk, increment]
   name varchar(50) [not null, note: '소셜 가입 시 추가 정보 입력 단계에서 확인']
-  email varchar(255) [not null, unique]
+  email varchar(255) [not null, unique, note: '소문자로 저장 (앞뒤 공백 제거)']
   org varchar(100) [note: '소속 기관 (SVR-005)']
   approval_status approval_status [not null, default: 'PENDING']
   role user_role [note: '승인 시 관리자가 지정. 미승인이면 null']
@@ -124,7 +129,7 @@ Table users {
   terms_agreed_at datetime [not null, note: '소셜 가입도 약관 동의 단계를 거침']
   last_login_at datetime [note: '로그인 방식과 관계없이 기록 (SVR-001)']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
     approval_status
@@ -136,10 +141,10 @@ Table local_credentials {
   user_id bigint [pk, ref: - users.id, note: 'users.id와 1:1. 아이디로 가입한 사람만 행이 있음']
   login_id varchar(50) [not null, unique]
   password_hash varchar(100) [not null, note: 'BCrypt']
-  failed_login_count int [not null, default: 0]
+  failed_login_count int [not null, default: 0, note: '로그인·비밀번호 변경에서 비밀번호가 틀리면 +1. 5회면 10분 잠금. 성공·재설정·잠금 만료 시 0']
   locked_until datetime [note: '연속 실패 잠금 (SVR-001)']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   Note: '아이디·비밀번호 로그인 수단'
 }
@@ -162,7 +167,7 @@ Table refresh_tokens {
   user_id bigint [not null, ref: > users.id]
   token_hash char(64) [not null, unique, note: 'SHA-256. 원문은 저장하지 않음']
   expires_at datetime [not null, note: '발급 + 14일']
-  revoked_at datetime [note: '로그아웃, 비밀번호 변경 시 기록']
+  revoked_at datetime [note: '로그아웃, 재발급(회전), 비밀번호 변경·재설정, 가입 반려 시 기록']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
@@ -200,7 +205,7 @@ Table projects {
   final_approved_at datetime
   deleted_at datetime [note: '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 모든 API에서 없는 것으로 취급']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
     (owner_id, deleted_at)
@@ -221,7 +226,7 @@ Table pages {
   detected_page_no varchar(20) [note: '현재 사진의 OCR이 찾은 쪽번호 (AI-003). 인쇄 번호 없으면 null']
   proof_skipped boolean [not null, default: false, note: '교열 반복 실패로 OCR 결과를 그대로 넘긴 경우 (AI-005)']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
     (project_id, seq) [unique]
@@ -292,7 +297,7 @@ Table jobs {
   finished_at datetime [note: 'DONE, FAILED, CANCELED가 된 시각']
   last_error text [note: '마지막 실패 사유. 시도별 사유는 job_attempts']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
     (type, status, created_at)
@@ -312,6 +317,9 @@ Table jobs {
               → RUNNING, attempts+1, worker_id, locked_at, heartbeat_at
   실패 보고(워커): PENDING으로 되돌리고 available_at을 뒤로 미룸
   FAILED 확정(스케줄러만): PENDING인데 attempts >= max_attempts → FAILED + 후처리
+  취소(서버): 프로젝트 삭제·재촬영 때 같은 트랜잭션에서 대상 작업 PENDING·RUNNING → CANCELED, finished_at 기록,
+              끝나지 않은 job_attempts도 result=CANCELED, finished_at 기록.
+              워커는 완료 보고 때 status가 RUNNING이고 worker_id가 자기 것인지 확인하고, 아니면 결과를 버림
   CHECK (Flyway): OCR/PROOFREAD는 page_id, image_id 필수 / METADATA/HWP_EXPORT는 둘 다 null
   '''
 }
@@ -398,5 +406,9 @@ Table notification_logs {
   indexes {
     (status, created_at)
   }
-  Note: '받는 사람 1명당 1행. 인증 코드 원문 등 메일 본문은 저장하지 않음'
+  Note: '''
+  받는 사람 1명당 1행. 인증 코드 원문 등 메일 본문은 저장하지 않음
+  가입 승인 요청(SIGNUP_REQUEST)은 승인된 ADMIN 전원에게 보냄 (사람마다 1행)
+  서버가 트랜잭션 커밋 후 발송하고, 실패하면 바로 최대 3회 재시도 → SENT 또는 FAILED (재시도 스케줄러 없음)
+  '''
 }
