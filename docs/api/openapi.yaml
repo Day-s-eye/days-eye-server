@@ -99,6 +99,7 @@ paths:
         (받는 사람마다 notification_logs 1행, 트랜잭션이 커밋된 뒤 발송).
         토큰은 발급하지 않음 (가입 후 로그인 화면으로 이동, APP-002).
         같은 아이디·이메일로 동시에 가입하면 하나만 성공하고 나머지는 409 (DB 중복 제약으로 판단).
+        같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정. 관리자 메일 폭주 방지).
       x-requirements: [SVR-002, SVR-017]
       security: []
       requestBody:
@@ -135,6 +136,8 @@ paths:
                   value: {code: LOGIN_ID_DUPLICATE, message: 이미 사용 중인 아이디입니다, fields: [{field: loginId, reason: 중복}]}
                 email:
                   value: {code: EMAIL_DUPLICATE, message: 이미 가입된 이메일입니다, fields: [{field: email, reason: 중복}]}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /auth/login:
     post:
       tags: [인증]
@@ -148,6 +151,8 @@ paths:
         잠금: 5번째로 틀린 응답부터 423. 잠긴 동안은 비밀번호가 맞아도 423이고, 10분이 지나면 실패 횟수를 0부터 다시 센다.
         반려 여부는 비밀번호가 맞은 뒤에 확인한다 (틀린 비밀번호로 반려 여부를 알 수 없게).
         실패 횟수는 동시에 여러 번 틀려도 빠짐없이 센다 (DB에서 직접 +1 또는 행 잠금).
+        없는 아이디도 BCrypt 비교를 한 번 돌려 응답 시간으로 아이디 존재가 드러나지 않게 한다.
+        같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
       x-requirements: [SVR-001]
       security: []
       requestBody:
@@ -181,6 +186,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               example: {code: ACCOUNT_LOCKED, message: 로그인 시도가 많아 잠시 잠겼습니다, fields: []}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /auth/social/{provider}:
     post:
       tags: [인증]
@@ -357,6 +364,8 @@ paths:
       description: |
         6자리 코드를 만들어 해시만 email_codes에 저장하고 메일 발송. 유효시간 10분.
         같은 이메일·용도로 60초 안에 다시 요청하면 429 (동시에 요청해도 코드는 하나만 발급).
+        같은 이메일로 최근 24시간 동안 10회를 넘게 발급하면 429 (용도 합산. 코드 무작위 대입과 메일 한도 소진 방지).
+        같은 IP에서 1분에 20회를 넘게 요청해도 429 (서버 메모리 기준, 값은 설정으로 조정).
         소셜 전용 가입자는 찾을 아이디·재설정할 비밀번호가 없으므로 409 NO_LOCAL_ACCOUNT.
       x-requirements: [SVR-003, SVR-017]
       security: []
@@ -399,6 +408,7 @@ paths:
         - 사용하면 used_at을 기록해 다시 쓸 수 없음 (동시에 제출해도 한 번만 사용됨). 틀리면 attempt_count+1.
         - 틀린 입력 5회까지는 CODE_MISMATCH, 그 뒤로는 맞아도 CODE_ATTEMPTS_EXCEEDED (코드를 다시 받아야 함).
         - 코드가 없거나 이미 쓴 코드면 CODE_MISMATCH, 10분이 지났으면 CODE_EXPIRED.
+        - 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
       x-requirements: [SVR-003, SVR-017]
       security: []
       requestBody:
@@ -414,6 +424,8 @@ paths:
               schema: {$ref: '#/components/schemas/FindLoginIdResponse'}
         '400':
           $ref: '#/components/responses/CodeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /auth/reset-password:
     post:
@@ -426,6 +438,7 @@ paths:
         - 사용하면 used_at을 기록해 다시 쓸 수 없음 (동시에 제출해도 한 번만 사용됨). 틀리면 attempt_count+1.
         - 틀린 입력 5회까지는 CODE_MISMATCH, 그 뒤로는 맞아도 CODE_ATTEMPTS_EXCEEDED (코드를 다시 받아야 함).
         - 코드가 없거나 이미 쓴 코드면 CODE_MISMATCH, 10분이 지났으면 CODE_EXPIRED.
+        - 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
       x-requirements: [SVR-003]
       security: []
       requestBody:
@@ -438,6 +451,8 @@ paths:
           description: 변경 완료
         '400':
           $ref: '#/components/responses/CodeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /users/me:
     get:
@@ -514,6 +529,7 @@ paths:
       summary: 프로젝트 목록
       description: |
         - 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관장(FINAL_REVIEWER)·관리자(ADMIN)는 전체.
+          1차는 단일 기관 운영을 전제로 한다 (여러 기관이 쓰게 되면 소속 기관 기준으로 범위를 좁혀야 함).
         - 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. pages 상태 집계로 계산하며 저장하지 않음.
         - 프로젝트가 없거나 검색 결과가 없으면 404가 아니라 200 + items: [] (WEB-003 '프로젝트가 없는 경우'는 화면에서 안내).
         - 삭제된 프로젝트(deleted_at 있음)는 제외한다.
@@ -1252,7 +1268,7 @@ paths:
       summary: 사용자 목록 (승인 대기 거르기)
       description: |
         - 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터).
-        - 웹에 관리자 화면이 없으면 1차로는 Swagger에서 직접 호출 (요구사항명세서 미결 사항).
+        - 웹에 관리자 화면이 없으면 1차로는 Swagger(/api/swagger-ui.html, 운영에서도 CloudFront /api/*로 접근)에서 직접 호출 (요구사항명세서 미결 사항).
       x-requirements: [SVR-005]
       parameters:
       - name: approvalStatus
@@ -1380,7 +1396,8 @@ paths:
         - 관리자만. FAILED 작업만 (SVR-020 실패 작업 재처리).
         - 대상이 아직 그 작업을 기다리는 상태여야 한다. 페이지 작업은 같은 사진이 현재 사진이고 다음 단계로 넘어가지 않았을 때, 메타데이터 작업은 프로젝트가 METADATA_RUNNING일 때. HWP 변환 실패는 제작 담당자가 변환을 다시 요청하는 방식이라 여기서 받지 않는다. 조건이 안 맞으면 409 JOB_NOT_RETRYABLE.
         - 같은 대상에 진행 중인 작업이 있으면 409 JOB_IN_PROGRESS.
-        - PENDING으로 되돌리고 시도 횟수를 0으로 초기화한다. 이전 시도 이력은 그대로 남는다.
+        - PENDING으로 되돌린다. 시도 횟수(attempts)는 그대로 두고 최대 시도 횟수를 attempts + 3으로 늘린다 (시도 이력 번호가 4, 5, 6으로 이어져 job_attempts 중복이 생기지 않음).
+          available_at은 지금으로, worker_id·locked_at·heartbeat_at·finished_at은 비운다. 이전 시도 이력은 그대로 남는다.
       x-requirements: [SVR-020]
       responses:
         '202':
@@ -1607,7 +1624,8 @@ components:
       format: password
       minLength: 8
       maxLength: 64
-      description: 8~64자, 영문·숫자·특수문자 각 1개 이상
+      pattern: '^(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]{8,64}$'
+      description: 8~64자, 영문·숫자·특수문자 각 1개 이상. 공백·한글 등 ASCII 밖 문자는 불가 (BCrypt 72바이트 한계)
     Email:
       type: string
       format: email

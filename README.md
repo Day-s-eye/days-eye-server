@@ -33,7 +33,7 @@
 
 - 기본 경로: `/api/v1`
 - 인증: `Authorization: Bearer <액세스 토큰>`
-- 로컬 실행 후 Swagger: `http://localhost:8080/swagger-ui.html`
+- 로컬 실행 후 Swagger: `http://localhost:8080/api/swagger-ui.html` (운영에서는 CloudFront 주소 뒤 `/api/swagger-ui.html`)
 
 ## 로컬 실행
 

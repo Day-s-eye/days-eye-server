@@ -51,7 +51,8 @@ None
 - 관리자만. FAILED 작업만 (SVR-020 실패 작업 재처리).
 - 대상이 아직 그 작업을 기다리는 상태여야 한다. 페이지 작업은 같은 사진이 현재 사진이고 다음 단계로 넘어가지 않았을 때, 메타데이터 작업은 프로젝트가 METADATA_RUNNING일 때. HWP 변환 실패는 제작 담당자가 변환을 다시 요청하는 방식이라 여기서 받지 않는다. 조건이 안 맞으면 409 JOB_NOT_RETRYABLE.
 - 같은 대상에 진행 중인 작업이 있으면 409 JOB_IN_PROGRESS.
-- PENDING으로 되돌리고 시도 횟수를 0으로 초기화한다. 이전 시도 이력은 그대로 남는다.
+- PENDING으로 되돌린다. 시도 횟수(attempts)는 그대로 두고 최대 시도 횟수를 attempts + 3으로 늘린다 (시도 이력 번호가 4, 5, 6으로 이어져 job_attempts 중복이 생기지 않음).
+- available_at은 지금으로, worker_id·locked_at·heartbeat_at·finished_at은 비운다. 이전 시도 이력은 그대로 남는다.
 
 ## Types
 ```

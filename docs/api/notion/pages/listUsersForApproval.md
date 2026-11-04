@@ -40,7 +40,7 @@ None
 
 ## Memo
 - 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터).
-- 웹에 관리자 화면이 없으면 1차로는 Swagger에서 직접 호출 (요구사항명세서 미결 사항).
+- 웹에 관리자 화면이 없으면 1차로는 Swagger(/api/swagger-ui.html, 운영에서도 CloudFront /api/*로 접근)에서 직접 호출 (요구사항명세서 미결 사항).
 
 ## Types
 ```

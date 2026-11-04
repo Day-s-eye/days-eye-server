@@ -11,6 +11,7 @@
 | `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (자동 생성) | 공통 규칙·오류 코드 목록·API별 Memo를 빠르게 볼 때 |
 | `docs/erd/days_eye_erd.dbml` | ERD (15개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
 | `docs/infra/인프라_변경_정리.md` | 운영 환경 (EC2 docker compose, RDS, S3, CloudFront) | 설정 파일·compose 작성 시 참고 |
+| `docs/review/` | 명세 검수 보고서와 처리 현황 | 5단계 이후에 정할 항목. 해당 단계 시작 전에 다시 본다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
 
@@ -119,6 +120,20 @@ com.dayseye.server
 - CORS는 local 프로필에서만 연다 (운영은 CloudFront로 같은 주소)
 - 첫 관리자 계정의 아이디·이메일·비밀번호 해시는 모두 환경변수
 - 소셜 로그인(`socialLogin`, `socialSignup`)은 1차 구현에서 보류. `social_accounts` 테이블은 만들고, `NO_LOCAL_ACCOUNT` 검사는 미리 넣는다
+- 잠금 순서: 프로젝트 아래(페이지·작업·메타데이터 등)를 바꾸는 모든 API는 먼저 `SELECT … FROM projects WHERE id=? AND deleted_at IS NULL FOR UPDATE`. 잠금 순서는 projects → pages → jobs로 고정 (FOR SHARE로 시작하지 않는다)
+- 요청 제한: 비로그인 인증 API(signup, login, email-codes, find-id, reset-password)는 같은 IP 분당 20회(서버 메모리, 설정값). 인증 코드는 같은 이메일 최근 24시간 10회. IP는 `X-Forwarded-For`의 마지막 값(CloudFront가 붙인 값)
+- 비밀번호는 ASCII 33~126만 허용 (BCrypt 72바이트 한계). 로그인·현재 비밀번호 확인에서 규칙 밖 입력은 BCrypt를 돌리지 않고 불일치로 처리. 없는 아이디도 더미 BCrypt 비교를 한 번 돌린다
+- 기관 범위: 1차는 단일 기관 전제 (관장·관리자는 전체 프로젝트)
+- 작업 재처리(retryJob): attempts는 그대로, `max_attempts = attempts + 3` (0으로 초기화하면 job_attempts 중복으로 큐가 멈춤)
+- Swagger: `/api/swagger-ui.html`, `/api/v3/api-docs` (운영에서도 CloudFront `/api/*`로 접근)
+
+## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
+
+- 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8) + Flyway + validate 기동 테스트를 1단계에 넣는다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
+- 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2 4GB)
+- 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
+- 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
+- 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
 
 ## DB 규칙 (Flyway `V1__init.sql`)
 
@@ -136,7 +151,7 @@ com.dayseye.server
 | 단계 | 내용 | 완료 기준 |
 | --- | --- | --- |
 | 1 | 프로젝트 골격 + 로컬 환경 | `docker compose up -d` 후 `./gradlew bootRun`으로 `GET /api/v1/health` 200. Flyway V1 적용되어 15개 테이블 생성 |
-| 2 | 공통 모듈 | 오류 응답 형식·예외 핸들러·오류 코드 enum, JWT 발급·검증 필터, 권한(승인) 게이트, 요청 ID 로깅, springdoc(`/swagger-ui.html`), S3 클라이언트(MinIO), 메일 발송 인터페이스(local=로그) |
+| 2 | 공통 모듈 | 오류 응답 형식·예외 핸들러·오류 코드 enum, JWT 발급·검증 필터, 권한(승인) 게이트, 요청 ID 로깅, springdoc(`/api/swagger-ui.html`), S3 클라이언트(MinIO), 메일 발송 인터페이스(local=로그) |
 | 3 | 인증·사용자 API 9개 (소셜 로그인 2개는 보류) | Swagger에서 가입 → 로그인 → 내 정보 → 토큰 갱신 → 로그아웃이 명세대로. 잠금·중복·코드 만료 오류 코드 확인 |
 | 4 | 프로젝트 API 6개 | 생성 → 목록(검색·정렬·진행률) → 상세 → 수정(status 보내면 400) → 삭제(삭제 표시) → 표지 업로드(MinIO) |
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |

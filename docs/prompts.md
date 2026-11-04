@@ -47,7 +47,8 @@ CLAUDE.md 작업 순서 2단계(공통 모듈)를 진행해.
 - 권한 게이트: 역할(PRODUCER/FINAL_REVIEWER/ADMIN)과 승인 상태를 요청마다 DB에서 확인. 미승인은 /users/me, /users/me/password, /auth/logout만 허용하고 그 외 403 NOT_APPROVED, 반려는 모든 인증 API 403 ACCOUNT_REJECTED
 - 정의되지 않은 경로·메서드는 404 NOT_FOUND JSON
 - 요청 ID(MDC) JSON 로깅, 비밀번호·토큰 마스킹
-- springdoc 설정: /swagger-ui.html에서 명세와 같은 경로로 보이게
+- springdoc 설정: /api/swagger-ui.html, /api/v3/api-docs에서 명세와 같은 경로로 보이게 (운영에서도 CloudFront /api/*로 접근)
+- 필터 단계 오류(JWT·승인 게이트·CloudFront 헤더)도 같은 ErrorResponse로, 인증 없는 API는 만료 토큰을 무시 (CLAUDE.md "구현 주의")
 - S3 클라이언트 (local은 MinIO endpoint), presigned URL 5분 발급 유틸
 - 메일 발송 인터페이스 (local 프로필은 로그 출력, prod는 Gmail SMTP). notification_logs에 받는 사람마다 기록, 커밋 후 비동기 발송, 실패 시 바로 최대 3회 재시도
 - prod 프로필에서만 동작하는 CloudFront Origin 헤더 검증 필터 (헤더 값이 환경변수와 다르면 403, /api/v1/health는 제외)

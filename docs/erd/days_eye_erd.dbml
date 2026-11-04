@@ -188,6 +188,7 @@ Table email_codes {
   indexes {
     (email, purpose)
   }
+  Note: '같은 이메일·용도는 60초 간격, 같은 이메일은 최근 24시간 10회까지 발급 (created_at으로 셈)'
 }
 
 // ───────── 프로젝트·페이지 (SVR-006~012) ─────────
@@ -317,6 +318,9 @@ Table jobs {
               → RUNNING, attempts+1, worker_id, locked_at, heartbeat_at
   실패 보고(워커): PENDING으로 되돌리고 available_at을 뒤로 미룸
   FAILED 확정(스케줄러만): PENDING인데 attempts >= max_attempts → FAILED + 후처리
+  재처리(서버, retryJob): FAILED → PENDING. attempts는 그대로 두고 max_attempts = attempts + 3,
+              available_at = NOW(), worker_id·locked_at·heartbeat_at·finished_at = NULL
+              (attempts를 0으로 되돌리면 job_attempts의 (job_id, attempt_no) 중복으로 선점이 계속 실패함)
   취소(서버): 프로젝트 삭제·재촬영 때 같은 트랜잭션에서 대상 작업 PENDING·RUNNING → CANCELED, finished_at 기록,
               끝나지 않은 job_attempts도 result=CANCELED, finished_at 기록.
               워커는 완료 보고 때 status가 RUNNING이고 worker_id가 자기 것인지 확인하고, 아니면 결과를 버림
