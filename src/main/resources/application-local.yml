@@ -1,0 +1,15 @@
+# 로컬 개발용 (docker compose의 MySQL). 여기 값은 로컬 전용이며 운영에서는 쓰지 않는다
+spring:
+  datasource:
+    # connectionTimeZone=UTC + forceConnectionTimeZoneToSession: DB 세션 시간대도 UTC로 맞춘다 (NOW(), CURRENT_TIMESTAMP 포함)
+    url: jdbc:mysql://localhost:3306/dayseye?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${LOCAL_DB_USERNAME:root}
+    password: ${LOCAL_DB_PASSWORD:root}
+
+app:
+  # Flyway V2가 넣는 첫 관리자 (로컬 전용 계정: admin / Admin1234!)
+  admin-seed:
+    login-id: admin
+    email: admin@dayseye.local
+    name: 관리자
+    password-hash: '$2b$10$3u/qa70SRkrwoCEKpuTwXu61/Dw3f61UKeRJDRDrFjUuZK6kGBThm'

@@ -1,0 +1,37 @@
+# 공통 설정. 프로필별 값은 application-local.yml(로컬), application-prod.yml(운영)
+spring:
+  application:
+    name: days-eye-server
+  profiles:
+    # 프로필을 지정하지 않으면 local. 운영은 .env의 SPRING_PROFILES_ACTIVE=prod
+    default: local
+  datasource:
+    hikari:
+      # DB가 죽었을 때 /health가 오래 기다리지 않도록 (기본 30초)
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 스키마는 Flyway가 만든다. 엔티티와 DB가 다르면 시작 실패
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          # DB에는 UTC로 저장 (CLAUDE.md 규칙 4)
+          time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  jackson:
+    # API 응답 시각은 서울 시간
+    time-zone: Asia/Seoul
+
+server:
+  port: 8080
+  shutdown: graceful
+
+springdoc:
+  # 운영에서도 CloudFront /api/* 경로로 접근하도록 /api 아래에 둔다
+  api-docs:
+    path: /api/v3/api-docs
+  swagger-ui:
+    path: /api/swagger-ui.html

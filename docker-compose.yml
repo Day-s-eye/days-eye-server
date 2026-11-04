@@ -1,0 +1,29 @@
+# 로컬 개발용: docker compose up -d
+# - MySQL 8.4 (운영 RDS와 같은 버전), 데이터는 볼륨 mysql-data에 유지 (지우려면 docker compose down -v)
+# - 로컬 S3(파일 저장)는 2단계에서 추가한다 (공식 MinIO 이미지 배포가 중단되어 대체 저장소를 정해야 함)
+name: days-eye
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: days-eye-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:-root}
+      MYSQL_DATABASE: dayseye
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  mysql-data:
