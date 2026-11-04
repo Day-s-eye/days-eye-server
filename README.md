@@ -16,7 +16,7 @@
 - Java 21, Spring Boot 4.1, Gradle
 - Spring Web, Validation, Data JPA, Security, JWT, springdoc-openapi
 - MySQL 8.4 + Flyway (스키마는 Flyway가 관리)
-- 파일 저장: S3 (로컬 S3 호환 저장소는 2단계에서 추가)
+- 파일 저장: S3 (로컬은 RustFS, 2단계에서 docker compose에 추가)
 - 테스트: JUnit 5, Testcontainers
 
 ## 문서

@@ -31,8 +31,8 @@
 - 패키지: `com.dayseye.server`
 - 의존성: Spring Web, Validation, Spring Data JPA, MySQL Driver, Flyway, Spring Security, Lombok, springdoc-openapi, JWT(jjwt), AWS SDK v2 (S3), Spring Mail, Testcontainers
 - DB: MySQL 8.4 LTS (로컬은 docker compose `mysql:8.4`, 운영은 RDS MySQL 8.4. 8.0은 RDS 표준 지원이 2026-07-31에 끝나 추가 요금). ORM은 JPA지만 **스키마는 Flyway가 만든다.** `ddl-auto`는 `validate`만 허용
-- 파일 저장: S3 (로컬은 S3 호환 저장소, AWS SDK의 endpoint 설정만 다름). 공식 MinIO 이미지 배포가 중단되어 로컬 저장소는 2단계에서 정한다
-- 프로필: `local`(docker compose MySQL + 로컬 S3, 메일은 로그 출력), `prod`(RDS, S3, Gmail SMTP). 운영 값은 전부 환경변수 `${...}`로 받고 기본값 없음 → 빠지면 시작 실패. 운영 EC2에서는 `.env` 파일(권한 600, git 제외)로 넣는다 (SSM 사용 안 함)
+- 파일 저장: S3 (로컬은 RustFS, AWS SDK의 endpoint 설정만 다름). 공식 MinIO 이미지 배포가 중단되어 2026-11-04에 RustFS로 결정, docker compose에는 2단계(S3 클라이언트)에서 추가. 버킷은 AWS CLI 컨테이너로 만들고 path-style 주소를 쓴다
+- 프로필: `local`(docker compose MySQL + RustFS, 메일은 로그 출력), `prod`(RDS, S3, Gmail SMTP). 운영 값은 전부 환경변수 `${...}`로 받고 기본값 없음 → 빠지면 시작 실패. 운영 EC2에서는 `.env` 파일(권한 600, git 제외)로 넣는다 (SSM 사용 안 함)
 - 운영 환경(확정): EC2 1대 + docker compose(api, worker-ocr, worker-proof, worker-daisy), CloudFront 기본 도메인이 HTTPS 진입점(`/api/*` → EC2 80, `/*` → S3 웹 버킷), RDS Single-AZ, S3 2개(서비스 파일·웹), EC2 IAM Role로 S3 접근, SSH는 팀 IP만. 외부 모니터링 서비스 없이 서버 로그 파일(30일 회전)과 `/health` 상태 확인 스크립트 사용. 자세한 내용은 `docs/infra/인프라_변경_정리.md`
 - 워커(OCR·교열·DAISY)는 별도 Python 저장소. OCR은 외부 OCR API, 교열은 외부 LLM API를 호출한다. 이 저장소는 서버(Spring)만 다룬다
 
@@ -152,9 +152,9 @@ com.dayseye.server
 | 단계 | 내용 | 완료 기준 |
 | --- | --- | --- |
 | 1 | 프로젝트 골격 + 로컬 환경 | `docker compose up -d` 후 `./gradlew bootRun`으로 `GET /api/v1/health` 200. Flyway V1 적용되어 15개 테이블 생성 |
-| 2 | 공통 모듈 | 오류 응답 형식·예외 핸들러·오류 코드 enum, JWT 발급·검증 필터, 권한(승인) 게이트, 요청 ID 로깅, springdoc(`/api/swagger-ui.html`), S3 클라이언트(로컬 S3), 메일 발송 인터페이스(local=로그) |
+| 2 | 공통 모듈 | 오류 응답 형식·예외 핸들러·오류 코드 enum, JWT 발급·검증 필터, 권한(승인) 게이트, 요청 ID 로깅, springdoc(`/api/swagger-ui.html`), S3 클라이언트(로컬 RustFS), 메일 발송 인터페이스(local=로그) |
 | 3 | 인증·사용자 API 9개 (소셜 로그인 2개는 보류) | Swagger에서 가입 → 로그인 → 내 정보 → 토큰 갱신 → 로그아웃이 명세대로. 잠금·중복·코드 만료 오류 코드 확인 |
-| 4 | 프로젝트 API 6개 | 생성 → 목록(검색·정렬·진행률) → 상세 → 수정(status 보내면 400) → 삭제(삭제 표시) → 표지 업로드(로컬 S3) |
+| 4 | 프로젝트 API 6개 | 생성 → 목록(검색·정렬·진행률) → 상세 → 수정(status 보내면 400) → 삭제(삭제 표시) → 표지 업로드(로컬 RustFS) |
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
 | 6 | 제작·관리자 API 13개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 가입 승인, 작업 재처리 |
 
