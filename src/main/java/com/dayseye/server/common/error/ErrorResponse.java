@@ -3,15 +3,19 @@ package com.dayseye.server.common.error;
 import java.util.List;
 
 /**
- * 실패 응답 형식 (openapi.yaml ErrorResponse). fields는 없으면 빈 배열.
- * 오류 코드 enum과 전역 예외 핸들러는 2단계(공통 모듈)에서 추가한다.
+ * 실패 응답 형식 (openapi.yaml ErrorResponse). 모든 실패 응답은 이 모양 하나로 통일한다.
+ * fields는 입력 항목별 오류이고, 없으면 빈 배열이다.
  */
 public record ErrorResponse(String code, String message, List<FieldError> fields) {
 
     public record FieldError(String field, String reason) {
     }
 
-    public static ErrorResponse of(String code, String message) {
-        return new ErrorResponse(code, message, List.of());
+    public static ErrorResponse of(ErrorCode errorCode) {
+        return new ErrorResponse(errorCode.name(), errorCode.message(), List.of());
+    }
+
+    public static ErrorResponse of(ErrorCode errorCode, List<FieldError> fields) {
+        return new ErrorResponse(errorCode.name(), errorCode.message(), List.copyOf(fields));
     }
 }

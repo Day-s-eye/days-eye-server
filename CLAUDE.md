@@ -59,7 +59,7 @@ com.dayseye.server
 1. 기본 경로 `/api/v1`. 경로는 명세와 글자 단위로 같아야 한다
 2. 성공 응답은 감싸지 않고 데이터 그대로. 최상위는 항상 JSON 객체. **응답 필드는 값이 없어도 빼지 않고 null** (Jackson `Include.NON_NULL` 금지), 빈 목록은 `[]`
 3. 실패 응답은 `{ code, message, fields: [{field, reason}] }` 하나로 통일. 전역 `@RestControllerAdvice`에서 처리. 오류 코드와 메시지는 `openapi.yaml`의 `x-error-codes` 목록 그대로 (코드에서 enum으로 관리)
-4. JSON은 camelCase, id는 숫자(Long), 시각은 ISO-8601 + 시간대(`OffsetDateTime`, 서울 시간대로 응답). **DB에는 UTC로 저장** (JDBC 연결 시간대 UTC)
+4. JSON은 camelCase, id는 숫자(Long), 시각은 ISO-8601 + 시간대(`OffsetDateTime`, 서울 시간대로 응답). **DB에는 UTC로 저장** (JDBC 연결 시간대 UTC, 서버 JVM도 UTC: `main()`·bootRun·test). 엔티티 시각은 UTC `LocalDateTime`(`UtcTime.now(clock)`), 응답에서만 `UtcTime.toSeoul()`
 5. 인증: `Authorization: Bearer 액세스토큰`(JWT, 30분). 리프레시 토큰은 14일, DB에는 **SHA-256 해시만** 저장, 재발급마다 새로 발급(회전), 로그아웃·비밀번호 변경·재설정·가입 반려 시 폐기
 6. 권한: NONE / LOGIN(미승인 포함) / PRODUCER / FINAL_REVIEWER / ADMIN. 미승인(approval_status=PENDING)은 `GET /users/me`, `PUT /users/me/password`, `POST /auth/logout`만 가능, 그 외 403 `NOT_APPROVED`. 반려(REJECTED)는 인증이 필요한 모든 API에서 403 `ACCOUNT_REJECTED`. 승인 상태·역할은 JWT에 넣지 않고 요청마다 DB에서 읽는다. 권한 검사는 항상 서버에서
 7. 비밀번호는 BCrypt. 로그인·비밀번호 변경에서 비밀번호를 5회 연속 틀리면 10분 잠금(5번째 응답부터 423). 비밀번호·토큰·코드 원문은 로그에 남기지 않음
@@ -132,6 +132,7 @@ com.dayseye.server
 
 - 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
 - 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2 4GB)
+- 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
 - 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유

@@ -7,6 +7,9 @@ spring:
     password: ${LOCAL_DB_PASSWORD:root}
 
 app:
+  jwt:
+    # 로컬 개발 전용 서명 키 (운영은 .env의 JWT_SECRET)
+    secret: local-development-only-jwt-secret-0123456789
   # Flyway V2가 넣는 첫 관리자 (로컬 전용 계정: admin / Admin1234!)
   admin-seed:
     login-id: admin

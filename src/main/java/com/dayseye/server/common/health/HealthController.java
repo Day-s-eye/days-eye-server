@@ -1,5 +1,6 @@
 package com.dayseye.server.common.health;
 
+import com.dayseye.server.common.error.ErrorCode;
 import com.dayseye.server.common.error.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,6 @@ public class HealthController {
             return ResponseEntity.ok(healthService.up());
         }
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .body(ErrorResponse.of("SERVICE_UNAVAILABLE", "서버가 준비되지 않았습니다"));
+                .body(ErrorResponse.of(ErrorCode.SERVICE_UNAVAILABLE));
     }
 }

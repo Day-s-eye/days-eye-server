@@ -35,3 +35,13 @@ springdoc:
     path: /api/v3/api-docs
   swagger-ui:
     path: /api/swagger-ui.html
+
+app:
+  jwt:
+    # 서명 키(secret)는 프로필별 설정에서 (운영은 .env의 JWT_SECRET)
+    issuer: days-eye
+    access-token-ttl: 30m
+    refresh-token-ttl: 14d
+  cloudfront:
+    # 운영에서만 검사. 값(origin-secret)은 .env의 CLOUDFRONT_ORIGIN_SECRET
+    origin-header: X-Origin-Verify

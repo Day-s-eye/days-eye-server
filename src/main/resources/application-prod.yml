@@ -7,6 +7,12 @@ spring:
     password: ${DB_PASSWORD}
 
 app:
+  jwt:
+    # 32바이트 이상 임의 값 (예: openssl rand -base64 48)
+    secret: ${JWT_SECRET}
+  cloudfront:
+    # CloudFront 원본 설정의 사용자 지정 헤더 값과 같게 (16자 이상)
+    origin-secret: ${CLOUDFRONT_ORIGIN_SECRET}
   # Flyway V2가 처음 한 번 넣는 첫 관리자
   admin-seed:
     login-id: ${ADMIN_LOGIN_ID}
