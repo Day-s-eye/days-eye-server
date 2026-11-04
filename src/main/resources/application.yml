@@ -45,3 +45,15 @@ app:
   cloudfront:
     # 운영에서만 검사. 값(origin-secret)은 .env의 CLOUDFRONT_ORIGIN_SECRET
     origin-header: X-Origin-Verify
+  storage:
+    # 버킷·지역·주소는 프로필별 설정에서. presigned URL은 5분 유효
+    presign-ttl: 5m
+  mail:
+    # 실패하면 바로 다시 보내는 최대 횟수와 간격(1초, 2초). 재시도 스케줄러는 없다
+    max-attempts: 3
+    retry-backoff: 1s
+
+logging:
+  # 로컬 로그 한 줄마다 [요청 ID] (운영은 JSON 형식에 requestId 필드로 들어감)
+  pattern:
+    correlation: "[%X{requestId:-}] "

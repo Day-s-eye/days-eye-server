@@ -135,6 +135,7 @@ com.dayseye.server
 - 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
+- 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기)
 - 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
 
 ## DB 규칙 (Flyway `V1__init.sql`)

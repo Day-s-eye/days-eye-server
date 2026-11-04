@@ -1,5 +1,6 @@
 package com.dayseye.server.common.error;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.webmvc.error.ErrorController;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 컨트롤러 밖에서 난 오류(서블릿 컨테이너가 /error로 넘긴 것)도 같은 ErrorResponse로 응답한다.
  * Spring Boot 기본 오류 응답({timestamp, status, error, path})을 대신한다.
  */
+@Hidden
 @RestController
 public class ApiErrorController implements ErrorController {
 

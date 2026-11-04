@@ -5,6 +5,23 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  mail:
+    # Gmail SMTP (587, STARTTLS). 비밀번호는 Google 계정의 앱 비밀번호
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+
+logging:
+  # 운영 로그는 JSON(ECS). 요청 ID는 requestId 필드로 들어간다
+  structured:
+    format:
+      console: ecs
 
 app:
   jwt:
@@ -13,6 +30,11 @@ app:
   cloudfront:
     # CloudFront 원본 설정의 사용자 지정 헤더 값과 같게 (16자 이상)
     origin-secret: ${CLOUDFRONT_ORIGIN_SECRET}
+  storage:
+    # AWS S3. 키는 두지 않는다 (EC2 IAM Role로 접근)
+    region: ${S3_REGION}
+    bucket: ${S3_BUCKET}
+    path-style: false
   # Flyway V2가 처음 한 번 넣는 첫 관리자
   admin-seed:
     login-id: ${ADMIN_LOGIN_ID}
