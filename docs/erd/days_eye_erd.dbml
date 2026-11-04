@@ -1,0 +1,402 @@
+Project days_eye {
+  database_type: 'MySQL'
+  Note: '''
+  Days eye ERD 초안 v0.1
+
+  기본 전제
+  - 파일 본문(이미지, md, json, hwp)은 전부 S3. DB에는 키만 저장
+  - 워커(Python)는 워커용 DB 계정으로 jobs, job_attempts, pages, page_texts, metadata_versions, book_files, projects(status)에 직접 접근
+  - OCR/교열 결과 = md + json, 메타데이터 결과 = 블록 단위 json (md는 json에서 생성)
+
+  S3 키 규칙
+  - projects/{projectId}/pages/{pageId}/img/v{version}/original.jpg | thumb.jpg  (version = page_images.version)
+  - projects/{projectId}/pages/{pageId}/texts/v{version}.md | v{version}.json
+  - projects/{projectId}/metadata/v{version}.json   (metadata_versions)
+  - projects/{projectId}/books/v{version}.hwpx      (book_files)
+  '''
+}
+
+// ───────── enum ─────────
+enum approval_status {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum user_role {
+  PRODUCER
+  FINAL_REVIEWER
+  ADMIN
+}
+enum social_provider {
+  GOOGLE
+  APPLE
+}
+enum code_purpose {
+  FIND_ID
+  RESET_PW
+}
+enum project_status {
+  CAPTURING
+  METADATA_RUNNING
+  METADATA_REVIEW
+  CONVERTING
+  FINAL_REVIEW
+  COMPLETED
+}
+enum capture_mode {
+  SINGLE
+  DOUBLE
+}
+enum page_status {
+  UPLOADED
+  OCR_DONE
+  PROOF_DONE
+  VERIFIED
+  RETAKE_REQUESTED
+  CORRECTION_PENDING
+}
+enum review_result {
+  O
+  X_PHOTO
+  X_TEXT
+}
+enum text_kind {
+  OCR
+  PROOF
+  HUMAN
+}
+enum job_type {
+  OCR
+  PROOFREAD
+  METADATA
+  HWP_EXPORT
+}
+enum attempt_result {
+  SUCCESS
+  FAILED
+  TIMEOUT
+  CANCELED
+}
+
+enum job_status {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+  CANCELED
+}
+enum metadata_source {
+  RULE
+  HUMAN
+}
+
+enum file_format {
+  HWP
+  HWPX
+}
+
+enum notification_type {
+  EMAIL_CODE
+  SIGNUP_REQUEST
+  APPROVAL_RESULT
+  REVIEW_REQUEST
+  BUILD_DONE
+  JOB_FAILED
+}
+
+enum notification_status {
+  PENDING
+  SENT
+  FAILED
+}
+
+// ───────── 회원 (SVR-001~005) ─────────
+Table users {
+  id bigint [pk, increment]
+  name varchar(50) [not null, note: '소셜 가입 시 추가 정보 입력 단계에서 확인']
+  email varchar(255) [not null, unique]
+  org varchar(100) [note: '소속 기관 (SVR-005)']
+  approval_status approval_status [not null, default: 'PENDING']
+  role user_role [note: '승인 시 관리자가 지정. 미승인이면 null']
+  processed_by bigint [ref: > users.id, note: '승인 또는 반려한 관리자']
+  processed_at datetime [note: '승인 또는 반려 시각']
+  reject_reason varchar(255)
+  terms_agreed_at datetime [not null, note: '소셜 가입도 약관 동의 단계를 거침']
+  last_login_at datetime [note: '로그인 방식과 관계없이 기록 (SVR-001)']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    approval_status
+  }
+  Note: '사람 자체의 정보. 로그인 수단은 local_credentials, social_accounts에 따로 둠'
+}
+
+Table local_credentials {
+  user_id bigint [pk, ref: - users.id, note: 'users.id와 1:1. 아이디로 가입한 사람만 행이 있음']
+  login_id varchar(50) [not null, unique]
+  password_hash varchar(100) [not null, note: 'BCrypt']
+  failed_login_count int [not null, default: 0]
+  locked_until datetime [note: '연속 실패 잠금 (SVR-001)']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: '아이디·비밀번호 로그인 수단'
+}
+
+Table social_accounts {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  provider social_provider [not null]
+  provider_subject varchar(255) [not null, note: 'ID 토큰의 sub']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (provider, provider_subject) [unique]
+    user_id
+  }
+}
+
+Table refresh_tokens {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  token_hash char(64) [not null, unique, note: 'SHA-256. 원문은 저장하지 않음']
+  expires_at datetime [not null, note: '발급 + 14일']
+  revoked_at datetime [note: '로그아웃, 비밀번호 변경 시 기록']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    user_id
+  }
+}
+
+Table email_codes {
+  id bigint [pk, increment]
+  email varchar(255) [not null]
+  purpose code_purpose [not null]
+  code_hash char(64) [not null]
+  attempt_count int [not null, default: 0, note: '대입 공격 방지용 시도 횟수 제한']
+  expires_at datetime [not null]
+  used_at datetime
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (email, purpose)
+  }
+}
+
+// ───────── 프로젝트·페이지 (SVR-006~012) ─────────
+Table projects {
+  id bigint [pk, increment]
+  owner_id bigint [not null, ref: > users.id]
+  name varchar(100) [not null]
+  book_title varchar(255) [not null]
+  author varchar(255)
+  publisher varchar(255)
+  isbn varchar(20)
+  cover_key varchar(512) [note: '표지 이미지 S3 키 (WEB-005)']
+  status project_status [not null, default: 'CAPTURING']
+  final_approved_by bigint [ref: > users.id]
+  final_approved_at datetime
+  deleted_at datetime [note: '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 모든 API에서 없는 것으로 취급']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (owner_id, deleted_at)
+    status
+  }
+  Note: '진행률은 저장하지 않고 pages.status 집계로 계산'
+}
+
+Table pages {
+  id bigint [pk, increment]
+  project_id bigint [not null, ref: > projects.id]
+  seq int [not null, note: '촬영 순번. 재촬영해도 유지']
+  current_image_id bigint [ref: > page_images.id, note: '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움']
+  status page_status [not null, default: 'UPLOADED']
+  review_result review_result [note: '최신 판정. 재촬영 시 초기화']
+  reviewed_by bigint [ref: > users.id]
+  reviewed_at datetime
+  detected_page_no varchar(20) [note: '현재 사진의 OCR이 찾은 쪽번호 (AI-003). 인쇄 번호 없으면 null']
+  proof_skipped boolean [not null, default: false, note: '교열 반복 실패로 OCR 결과를 그대로 넘긴 경우 (AI-005)']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (project_id, seq) [unique]
+    (project_id, status)
+  }
+  Note: '책의 한 쪽. 사진은 page_images, 텍스트는 page_texts에 버전으로 쌓음'
+}
+
+Table page_images {
+  id bigint [pk, increment]
+  page_id bigint [not null, ref: > pages.id]
+  version int [not null, note: '페이지 안에서 1부터. 재촬영마다 +1']
+  image_key varchar(512) [not null]
+  thumb_key varchar(512) [not null]
+  capture_mode capture_mode [not null, note: '1쪽 사진인지, 2쪽 사진을 앱이 잘라 보낸 것인지']
+  uploaded_by bigint [not null, ref: > users.id]
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (page_id, version) [unique]
+  }
+  Note: '''
+  페이지를 찍은 사진. 재촬영해도 이전 행은 남김
+  Flyway에서 추가: UNIQUE (id, page_id) + 아래 복합 외래키로 "같은 페이지의 사진만" 연결되게 강제 (MariaDB로 검증 완료)
+    pages      FOREIGN KEY (current_image_id, id) REFERENCES page_images (id, page_id)
+    page_texts FOREIGN KEY (image_id, page_id)    REFERENCES page_images (id, page_id)
+    jobs       FOREIGN KEY (image_id, page_id)    REFERENCES page_images (id, page_id)
+  '''
+}
+
+Table page_texts {
+  id bigint [pk, increment]
+  page_id bigint [not null, ref: > pages.id]
+  version int [not null, note: '페이지 안에서 1부터 증가. 최신 = 유효한 것 중 최대']
+  kind text_kind [not null]
+  image_id bigint [not null, ref: > page_images.id, note: '어느 사진에서 나온 텍스트인지. pages.current_image_id와 다르면 이전 사진의 결과']
+  base_version int [note: 'HUMAN 정정 시 기준 버전 (SVR-012 충돌 검사)']
+  md_key varchar(512) [not null]
+  meta_key varchar(512) [note: 'json: 신뢰도, 쪽번호, 줄 좌표 등']
+  confidence decimal(5,4) [note: '목록 표시용으로 json에서 복사']
+  job_id bigint [ref: > jobs.id, note: 'OCR, PROOF일 때']
+  created_by bigint [ref: > users.id, note: 'HUMAN일 때']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (page_id, version) [unique]
+  }
+}
+
+// ───────── 작업 큐 (SVR-018~021) ─────────
+Table jobs {
+  id bigint [pk, increment]
+  type job_type [not null]
+  project_id bigint [not null, ref: > projects.id, note: '모든 작업은 어느 책의 작업인지 기록']
+  page_id bigint [ref: > pages.id, note: 'OCR, PROOFREAD일 때만. METADATA, HWP_EXPORT는 null']
+  image_id bigint [ref: > page_images.id, note: 'OCR, PROOFREAD일 때 대상 사진. 현재 사진이 아니면 늦은 결과를 버림']
+  status job_status [not null, default: 'PENDING']
+  active_key varchar(100) [unique, note: '생성 컬럼. PENDING/RUNNING일 때만 값이 있음 → 같은 대상 중복 등록 방지']
+  payload json [note: '입력 정보 (S3 키 등)']
+  result_key varchar(512) [note: '워커가 S3에 올린 결과 경로 (md, json 공통 접두사)']
+  worker_id varchar(100) [note: '지금 선점한 워커. 완료 보고 시 본인 작업인지 확인']
+  attempts int [not null, default: 0, note: '선점할 때마다 +1']
+  max_attempts int [not null, default: 3]
+  available_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '이 시각 이후에만 선점 가능. 실패 후 재시도 간격용']
+  locked_at datetime
+  heartbeat_at datetime
+  started_at datetime [note: '처음 선점된 시각. 작업 전달 지표(업로드→워커 시작 5초) 측정용']
+  finished_at datetime [note: 'DONE, FAILED, CANCELED가 된 시각']
+  last_error text [note: '마지막 실패 사유. 시도별 사유는 job_attempts']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (type, status, created_at)
+    project_id
+    page_id
+  }
+  Note: '''
+  active_key 실제 DDL (Flyway에서 직접 작성):
+    active_key VARCHAR(100) GENERATED ALWAYS AS (
+      CASE WHEN status IN ('PENDING','RUNNING')
+           THEN CONCAT(type, ':', project_id, ':', IFNULL(page_id, 0)) END
+    ) STORED, UNIQUE KEY uk_jobs_active (active_key)
+
+  선점(워커): SELECT ... WHERE type=? AND status='PENDING'
+              AND attempts < max_attempts AND available_at <= NOW()
+              ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
+              → RUNNING, attempts+1, worker_id, locked_at, heartbeat_at
+  실패 보고(워커): PENDING으로 되돌리고 available_at을 뒤로 미룸
+  FAILED 확정(스케줄러만): PENDING인데 attempts >= max_attempts → FAILED + 후처리
+  CHECK (Flyway): OCR/PROOFREAD는 page_id, image_id 필수 / METADATA/HWP_EXPORT는 둘 다 null
+  '''
+}
+
+Table job_attempts {
+  id bigint [pk, increment]
+  job_id bigint [not null, ref: > jobs.id]
+  attempt_no int [not null, note: '선점 시점의 jobs.attempts 값 (1, 2, 3)']
+  worker_id varchar(100) [not null]
+  started_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  finished_at datetime [note: '끝나지 않았으면 null']
+  result attempt_result [note: '진행 중이면 null']
+  error_message text
+
+  indexes {
+    (job_id, attempt_no) [unique]
+  }
+  Note: '작업 시도 이력. 선점할 때 한 행 추가, 끝날 때 결과 기록. 작업 유실 검증(다른 워커가 이어서 완료)의 근거'
+}
+
+// ───────── 산출물·로그 (SVR-013~017) ─────────
+Table metadata_versions {
+  id bigint [pk, increment]
+  project_id bigint [not null, ref: > projects.id]
+  version int [not null, note: '프로젝트 안에서 1부터. 수정할 때마다 +1']
+  source metadata_source [not null, note: 'RULE = 워커 생성, HUMAN = 검수자 수정본']
+  base_version int [note: 'HUMAN 수정 시 기준 버전 (SVR-014 충돌 검사)']
+  s3_key varchar(512) [not null, note: '블록 단위 json']
+  job_id bigint [ref: > jobs.id, note: 'RULE일 때 만든 작업']
+  created_by bigint [ref: > users.id, note: 'HUMAN일 때 고친 사람']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (project_id, version) [unique]
+  }
+  Note: '''
+  DAISY 구조(메타데이터) 버전. 덮어쓰지 않고 쌓음
+  Flyway에서 추가: UNIQUE (id, project_id) → book_files가 같은 책의 메타데이터만 가리키도록 복합 외래키로 사용
+  '''
+}
+
+Table book_files {
+  id bigint [pk, increment]
+  project_id bigint [not null, ref: > projects.id]
+  version int [not null, note: '프로젝트 안에서 1부터. 다시 변환할 때마다 +1']
+  metadata_version_id bigint [not null, ref: > metadata_versions.id, note: '어느 메타데이터 버전으로 만든 파일인지']
+  format file_format [not null, note: 'HWP 또는 HWPX (형식 미정이라 컬럼으로 둠)']
+  s3_key varchar(512) [not null]
+  job_id bigint [ref: > jobs.id, note: '변환한 작업']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (project_id, version) [unique]
+  }
+  Note: '''
+  완성 도서 파일(HWP 변환 결과). 내려받을 수 있는 건 이 테이블뿐
+  Flyway에서 추가: FOREIGN KEY (metadata_version_id, project_id) REFERENCES metadata_versions (id, project_id)
+  '''
+}
+
+Table export_logs {
+  id bigint [pk, increment]
+  book_file_id bigint [not null, ref: > book_files.id, note: '내려받은 파일. 프로젝트는 이 파일을 통해 알 수 있음']
+  exported_by bigint [not null, ref: > users.id]
+  exported_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    book_file_id
+  }
+}
+
+Table notification_logs {
+  id bigint [pk, increment]
+  type notification_type [not null]
+  user_id bigint [ref: > users.id, note: '받는 사람. 사용자가 아닌 운영 주소로 보낼 때만 null']
+  email varchar(255) [not null, note: '보낸 시점의 주소 (나중에 사용자가 이메일을 바꿔도 기록 유지)']
+  project_id bigint [ref: > projects.id, note: '프로젝트 관련 알림일 때만']
+  status notification_status [not null, default: 'PENDING']
+  attempts int [not null, default: 0]
+  last_error text [note: '마지막 실패 사유']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  sent_at datetime
+
+  indexes {
+    (status, created_at)
+  }
+  Note: '받는 사람 1명당 1행. 인증 코드 원문 등 메일 본문은 저장하지 않음'
+}
