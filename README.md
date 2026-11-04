@@ -48,13 +48,26 @@ feature/<단계> ──PR──▶ develop ──PR──▶ main
 - `main`: 배포 기준. 마일스톤 시점에 `develop`에서 PR로만 합칩니다
 - `develop`: 개발 기준. 작업은 `develop`에서 `feature/<단계>` 브랜치를 만들어 PR로 합칩니다
 - `main`·`develop`에 직접 커밋하지 않습니다
+- 커밋은 중요 기능 단위로 묶어 작업하면서 쌓아 갑니다 (작업 끝에 한 번에 몰아서 올리지 않기)
 - 커밋 메시지: `feat(auth): 로그인·토큰 재발급 API` 형식 (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`)
 
 ## 명세 검사
 
 API 명세와 ERD 문서 자체의 일관성을 검사합니다 (Spring 빌드와 무관).
 
+처음 한 번:
+
 ```
-npm install && pip install pyyaml
+npm install
+python3 -m venv .venv
+source .venv/bin/activate
+pip install pyyaml
+```
+
+검사할 때 (새 터미널이면 `source .venv/bin/activate` 먼저):
+
+```
 npm run api:check
 ```
+
+> macOS(Homebrew Python)에서는 `pip` 명령이 없고(`pip3`만 있음), `pip3 install`도 시스템 Python 보호(`externally-managed-environment`) 때문에 막힙니다. 그래서 프로젝트 안에 가상환경(`.venv`)을 만들어 설치합니다.

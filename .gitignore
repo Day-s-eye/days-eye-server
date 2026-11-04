@@ -34,6 +34,7 @@ logs/
 
 ### 명세 검사 도구 (Node·Python) ###
 node_modules/
+.venv/
 __pycache__/
 *.pyc
 

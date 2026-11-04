@@ -1,0 +1,18 @@
+{
+  "name": "days-eye-server-docs",
+  "private": true,
+  "description": "API 명세·ERD 검사 도구 (Spring 빌드와 무관)",
+  "scripts": {
+    "api:lint": "redocly lint docs/api/openapi.yaml --config docs/api/redocly.yaml --format=stylish",
+    "api:db": "node docs/api/tools/dbschema_export.js docs/erd/days_eye_erd.dbml > docs/api/dbschema.json",
+    "api:erd": "node docs/api/tools/run-py.js docs/api/tools/check_api.py docs/api/openapi.yaml docs/api/dbschema.json",
+    "api:list": "node docs/api/tools/run-py.js docs/api/tools/check_endpoints.py docs/api/endpoints.yaml docs/api/openapi.yaml",
+    "api:rules": "node docs/api/tools/run-py.js docs/api/tools/check_rules.py docs/api/openapi.yaml",
+    "api:check": "npm run -s api:lint && npm run -s api:db && npm run -s api:erd && npm run -s api:list && npm run -s api:rules",
+    "api:notion": "node docs/api/tools/run-py.js docs/api/tools/to_notion.py docs/api/openapi.yaml docs/api/endpoints.yaml docs/api/notion"
+  },
+  "devDependencies": {
+    "@dbml/core": "10.2.0",
+    "@redocly/cli": "1.34.20"
+  }
+}

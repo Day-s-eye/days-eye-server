@@ -1,0 +1,968 @@
+{
+ "users": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "name": {
+   "type": "varchar(50)",
+   "notNull": true,
+   "maxLength": 50,
+   "enum": null
+  },
+  "email": {
+   "type": "varchar(255)",
+   "notNull": true,
+   "maxLength": 255,
+   "enum": null
+  },
+  "org": {
+   "type": "varchar(100)",
+   "notNull": false,
+   "maxLength": 100,
+   "enum": null
+  },
+  "approval_status": {
+   "type": "approval_status",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "PENDING",
+    "APPROVED",
+    "REJECTED"
+   ]
+  },
+  "role": {
+   "type": "user_role",
+   "notNull": false,
+   "maxLength": null,
+   "enum": [
+    "PRODUCER",
+    "FINAL_REVIEWER",
+    "ADMIN"
+   ]
+  },
+  "processed_by": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "processed_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "reject_reason": {
+   "type": "varchar(255)",
+   "notNull": false,
+   "maxLength": 255,
+   "enum": null
+  },
+  "terms_agreed_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "last_login_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "updated_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "local_credentials": {
+  "user_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "login_id": {
+   "type": "varchar(50)",
+   "notNull": true,
+   "maxLength": 50,
+   "enum": null
+  },
+  "password_hash": {
+   "type": "varchar(100)",
+   "notNull": true,
+   "maxLength": 100,
+   "enum": null
+  },
+  "failed_login_count": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "locked_until": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "updated_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "social_accounts": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "user_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "provider": {
+   "type": "social_provider",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "GOOGLE",
+    "APPLE"
+   ]
+  },
+  "provider_subject": {
+   "type": "varchar(255)",
+   "notNull": true,
+   "maxLength": 255,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "refresh_tokens": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "user_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "token_hash": {
+   "type": "char(64)",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "expires_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "revoked_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "email_codes": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "email": {
+   "type": "varchar(255)",
+   "notNull": true,
+   "maxLength": 255,
+   "enum": null
+  },
+  "purpose": {
+   "type": "code_purpose",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "FIND_ID",
+    "RESET_PW"
+   ]
+  },
+  "code_hash": {
+   "type": "char(64)",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "attempt_count": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "expires_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "used_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "projects": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "owner_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "name": {
+   "type": "varchar(100)",
+   "notNull": true,
+   "maxLength": 100,
+   "enum": null
+  },
+  "book_title": {
+   "type": "varchar(255)",
+   "notNull": true,
+   "maxLength": 255,
+   "enum": null
+  },
+  "author": {
+   "type": "varchar(255)",
+   "notNull": false,
+   "maxLength": 255,
+   "enum": null
+  },
+  "publisher": {
+   "type": "varchar(255)",
+   "notNull": false,
+   "maxLength": 255,
+   "enum": null
+  },
+  "isbn": {
+   "type": "varchar(20)",
+   "notNull": false,
+   "maxLength": 20,
+   "enum": null
+  },
+  "cover_key": {
+   "type": "varchar(512)",
+   "notNull": false,
+   "maxLength": 512,
+   "enum": null
+  },
+  "status": {
+   "type": "project_status",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "CAPTURING",
+    "METADATA_RUNNING",
+    "METADATA_REVIEW",
+    "CONVERTING",
+    "FINAL_REVIEW",
+    "COMPLETED"
+   ]
+  },
+  "final_approved_by": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "final_approved_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "deleted_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "updated_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "pages": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "project_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "seq": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "current_image_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "status": {
+   "type": "page_status",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "UPLOADED",
+    "OCR_DONE",
+    "PROOF_DONE",
+    "VERIFIED",
+    "RETAKE_REQUESTED",
+    "CORRECTION_PENDING"
+   ]
+  },
+  "review_result": {
+   "type": "review_result",
+   "notNull": false,
+   "maxLength": null,
+   "enum": [
+    "O",
+    "X_PHOTO",
+    "X_TEXT"
+   ]
+  },
+  "reviewed_by": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "reviewed_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "detected_page_no": {
+   "type": "varchar(20)",
+   "notNull": false,
+   "maxLength": 20,
+   "enum": null
+  },
+  "proof_skipped": {
+   "type": "boolean",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "updated_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "page_images": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "page_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "version": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "image_key": {
+   "type": "varchar(512)",
+   "notNull": true,
+   "maxLength": 512,
+   "enum": null
+  },
+  "thumb_key": {
+   "type": "varchar(512)",
+   "notNull": true,
+   "maxLength": 512,
+   "enum": null
+  },
+  "capture_mode": {
+   "type": "capture_mode",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "SINGLE",
+    "DOUBLE"
+   ]
+  },
+  "uploaded_by": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "page_texts": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "page_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "version": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "kind": {
+   "type": "text_kind",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "OCR",
+    "PROOF",
+    "HUMAN"
+   ]
+  },
+  "image_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "base_version": {
+   "type": "int",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "md_key": {
+   "type": "varchar(512)",
+   "notNull": true,
+   "maxLength": 512,
+   "enum": null
+  },
+  "meta_key": {
+   "type": "varchar(512)",
+   "notNull": false,
+   "maxLength": 512,
+   "enum": null
+  },
+  "confidence": {
+   "type": "decimal(5,4)",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "job_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_by": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "jobs": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "type": {
+   "type": "job_type",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "OCR",
+    "PROOFREAD",
+    "METADATA",
+    "HWP_EXPORT"
+   ]
+  },
+  "project_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "page_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "image_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "status": {
+   "type": "job_status",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "PENDING",
+    "RUNNING",
+    "DONE",
+    "FAILED",
+    "CANCELED"
+   ]
+  },
+  "active_key": {
+   "type": "varchar(100)",
+   "notNull": false,
+   "maxLength": 100,
+   "enum": null
+  },
+  "payload": {
+   "type": "json",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "result_key": {
+   "type": "varchar(512)",
+   "notNull": false,
+   "maxLength": 512,
+   "enum": null
+  },
+  "worker_id": {
+   "type": "varchar(100)",
+   "notNull": false,
+   "maxLength": 100,
+   "enum": null
+  },
+  "attempts": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "max_attempts": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "available_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "locked_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "heartbeat_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "started_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "finished_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "last_error": {
+   "type": "text",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "updated_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "job_attempts": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "job_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "attempt_no": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "worker_id": {
+   "type": "varchar(100)",
+   "notNull": true,
+   "maxLength": 100,
+   "enum": null
+  },
+  "started_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "finished_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "result": {
+   "type": "attempt_result",
+   "notNull": false,
+   "maxLength": null,
+   "enum": [
+    "SUCCESS",
+    "FAILED",
+    "TIMEOUT",
+    "CANCELED"
+   ]
+  },
+  "error_message": {
+   "type": "text",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "metadata_versions": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "project_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "version": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "source": {
+   "type": "metadata_source",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "RULE",
+    "HUMAN"
+   ]
+  },
+  "base_version": {
+   "type": "int",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "s3_key": {
+   "type": "varchar(512)",
+   "notNull": true,
+   "maxLength": 512,
+   "enum": null
+  },
+  "job_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_by": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "book_files": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "project_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "version": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "metadata_version_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "format": {
+   "type": "file_format",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "HWP",
+    "HWPX"
+   ]
+  },
+  "s3_key": {
+   "type": "varchar(512)",
+   "notNull": true,
+   "maxLength": 512,
+   "enum": null
+  },
+  "job_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "export_logs": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "book_file_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "exported_by": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "exported_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
+ "notification_logs": {
+  "id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "type": {
+   "type": "notification_type",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "EMAIL_CODE",
+    "SIGNUP_REQUEST",
+    "APPROVAL_RESULT",
+    "REVIEW_REQUEST",
+    "BUILD_DONE",
+    "JOB_FAILED"
+   ]
+  },
+  "user_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "email": {
+   "type": "varchar(255)",
+   "notNull": true,
+   "maxLength": 255,
+   "enum": null
+  },
+  "project_id": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "status": {
+   "type": "notification_status",
+   "notNull": true,
+   "maxLength": null,
+   "enum": [
+    "PENDING",
+    "SENT",
+    "FAILED"
+   ]
+  },
+  "attempts": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "last_error": {
+   "type": "text",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "created_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "sent_at": {
+   "type": "datetime",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  }
+ }
+}
