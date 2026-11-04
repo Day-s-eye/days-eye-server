@@ -8,8 +8,11 @@
     "api:erd": "node docs/api/tools/run-py.js docs/api/tools/check_api.py docs/api/openapi.yaml docs/api/dbschema.json",
     "api:list": "node docs/api/tools/run-py.js docs/api/tools/check_endpoints.py docs/api/endpoints.yaml docs/api/openapi.yaml",
     "api:rules": "node docs/api/tools/run-py.js docs/api/tools/check_rules.py docs/api/openapi.yaml",
-    "api:check": "npm run -s api:lint && npm run -s api:db && npm run -s api:erd && npm run -s api:list && npm run -s api:rules",
-    "api:notion": "node docs/api/tools/run-py.js docs/api/tools/to_notion.py docs/api/openapi.yaml docs/api/endpoints.yaml docs/api/notion"
+    "erd:check": "node docs/api/tools/erdcloud_export.js docs/erd/days_eye_erd.dbml --check docs/erd/days_eye_erd_erdcloud.sql",
+    "api:check": "npm run -s api:lint && npm run -s api:db && npm run -s api:erd && npm run -s api:list && npm run -s api:rules && npm run -s erd:check",
+    "api:notion": "node docs/api/tools/run-py.js docs/api/tools/to_notion.py docs/api/openapi.yaml docs/api/endpoints.yaml docs/api/notion && node -e \"require('fs').copyFileSync('docs/api/notion/ALL_APIS.md','docs/api/ALL_APIS.md')\"",
+    "api:notion-diff": "node docs/api/tools/run-py.js docs/api/tools/notion_diff.py api_notion docs/api/notion",
+    "erd:sql": "node docs/api/tools/erdcloud_export.js docs/erd/days_eye_erd.dbml > docs/erd/days_eye_erd_erdcloud.sql"
   },
   "devDependencies": {
     "@dbml/core": "10.2.0",

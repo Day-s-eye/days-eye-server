@@ -71,3 +71,15 @@ npm run api:check
 ```
 
 > macOS(Homebrew Python)에서는 `pip` 명령이 없고(`pip3`만 있음), `pip3 install`도 시스템 Python 보호(`externally-managed-environment`) 때문에 막힙니다. 그래서 프로젝트 안에 가상환경(`.venv`)을 만들어 설치합니다.
+
+## 명세 사본 (Notion·ERDCloud)
+
+원본은 저장소의 `openapi.yaml`·`endpoints.yaml`·`days_eye_erd.dbml`입니다. Notion과 ERDCloud는 보기용 사본이라 직접 고치지 않습니다.
+
+| 명령 | 만드는 것 | 쓰는 곳 |
+| --- | --- | --- |
+| `npm run api:notion` | `docs/api/notion/` (API별 md, 표 CSV), `docs/api/ALL_APIS.md` | Notion API 데이터베이스 |
+| `npm run erd:sql` | `docs/erd/days_eye_erd_erdcloud.sql` | ERDCloud 가져오기 |
+| `npm run api:notion-diff` | Notion에서 고칠 행 목록 (화면 출력) | Notion을 "Markdown & CSV, 하위 페이지 포함"으로 내보내 `api_notion/`에 푼 뒤 실행 |
+
+명세를 바꾸면 위 생성물도 다시 만들어 같은 PR에 커밋합니다. `api:check`는 ERDCloud SQL이 dbml과 다르면 실패합니다. `api_notion/`은 커밋하지 않습니다(`.gitignore`).

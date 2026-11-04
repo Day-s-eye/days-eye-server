@@ -97,6 +97,21 @@ CREATE TABLE `page_images` (
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE `page_texts` (
+	`id`	BIGINT	NOT NULL,
+	`page_id`	BIGINT	NOT NULL,
+	`version`	INT	NOT NULL	COMMENT '페이지 안에서 1부터 증가. 최신 = 유효한 것 중 최대',
+	`kind`	VARCHAR(30)	NOT NULL	COMMENT '[OCR|PROOF|HUMAN]',
+	`image_id`	BIGINT	NOT NULL	COMMENT '어느 사진에서 나온 텍스트인지. pages.current_image_id와 다르면 이전 사진의 결과',
+	`base_version`	INT	NULL	COMMENT 'HUMAN 정정 시 기준 버전 (SVR-012 충돌 검사)',
+	`md_key`	VARCHAR(512)	NOT NULL,
+	`meta_key`	VARCHAR(512)	NULL	COMMENT 'json: 신뢰도, 쪽번호, 줄 좌표 등',
+	`confidence`	DECIMAL(5,4)	NULL	COMMENT '목록 표시용으로 json에서 복사',
+	`job_id`	BIGINT	NULL	COMMENT 'OCR, PROOF일 때',
+	`created_by`	BIGINT	NULL	COMMENT 'HUMAN일 때',
+	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE `jobs` (
 	`id`	BIGINT	NOT NULL,
 	`type`	VARCHAR(30)	NOT NULL	COMMENT '[OCR|PROOFREAD|METADATA|HWP_EXPORT]',
@@ -129,21 +144,6 @@ CREATE TABLE `job_attempts` (
 	`finished_at`	DATETIME	NULL	COMMENT '끝나지 않았으면 null',
 	`result`	VARCHAR(30)	NULL	COMMENT '[SUCCESS|FAILED|TIMEOUT|CANCELED] 진행 중이면 null',
 	`error_message`	TEXT	NULL
-);
-
-CREATE TABLE `page_texts` (
-	`id`	BIGINT	NOT NULL,
-	`page_id`	BIGINT	NOT NULL,
-	`version`	INT	NOT NULL	COMMENT '페이지 안에서 1부터 증가. 최신 = 유효한 것 중 최대',
-	`kind`	VARCHAR(30)	NOT NULL	COMMENT '[OCR|PROOF|HUMAN]',
-	`image_id`	BIGINT	NOT NULL	COMMENT '어느 사진에서 나온 텍스트인지. pages.current_image_id와 다르면 이전 사진의 결과',
-	`base_version`	INT	NULL	COMMENT 'HUMAN 정정 시 기준 버전 (SVR-012 충돌 검사)',
-	`md_key`	VARCHAR(512)	NOT NULL,
-	`meta_key`	VARCHAR(512)	NULL	COMMENT 'json: 신뢰도, 쪽번호, 줄 좌표 등',
-	`confidence`	DECIMAL(5,4)	NULL	COMMENT '목록 표시용으로 json에서 복사',
-	`job_id`	BIGINT	NULL	COMMENT 'OCR, PROOF일 때',
-	`created_by`	BIGINT	NULL	COMMENT 'HUMAN일 때',
-	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE `metadata_versions` (
@@ -197,9 +197,9 @@ ALTER TABLE `email_codes` ADD CONSTRAINT `PK_EMAIL_CODES` PRIMARY KEY (`id`);
 ALTER TABLE `projects` ADD CONSTRAINT `PK_PROJECTS` PRIMARY KEY (`id`);
 ALTER TABLE `pages` ADD CONSTRAINT `PK_PAGES` PRIMARY KEY (`id`);
 ALTER TABLE `page_images` ADD CONSTRAINT `PK_PAGE_IMAGES` PRIMARY KEY (`id`);
+ALTER TABLE `page_texts` ADD CONSTRAINT `PK_PAGE_TEXTS` PRIMARY KEY (`id`);
 ALTER TABLE `jobs` ADD CONSTRAINT `PK_JOBS` PRIMARY KEY (`id`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `PK_JOB_ATTEMPTS` PRIMARY KEY (`id`);
-ALTER TABLE `page_texts` ADD CONSTRAINT `PK_PAGE_TEXTS` PRIMARY KEY (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `PK_METADATA_VERSIONS` PRIMARY KEY (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `PK_BOOK_FILES` PRIMARY KEY (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `PK_EXPORT_LOGS` PRIMARY KEY (`id`);
@@ -211,9 +211,9 @@ ALTER TABLE `social_accounts` ADD CONSTRAINT `UQ_social_accounts_1` UNIQUE (`pro
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `UQ_refresh_tokens_1` UNIQUE (`token_hash`);
 ALTER TABLE `pages` ADD CONSTRAINT `UQ_pages_1` UNIQUE (`project_id`, `seq`);
 ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_1` UNIQUE (`page_id`, `version`);
+ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `jobs` ADD CONSTRAINT `UQ_jobs_1` UNIQUE (`active_key`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `UQ_job_attempts_1` UNIQUE (`job_id`, `attempt_no`);
-ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `UQ_metadata_versions_1` UNIQUE (`project_id`, `version`);
 ALTER TABLE `book_files` ADD CONSTRAINT `UQ_book_files_1` UNIQUE (`project_id`, `version`);
 
