@@ -1,0 +1,15 @@
+# 이미지 빌드에 보내지 않을 것 (특히 .env의 비밀값이 이미지에 들어가지 않게)
+.env
+.env.*
+.git
+.github
+.gradle
+build
+node_modules
+.venv
+api_notion
+docs
+.omc
+.idea
+.vscode
+*.md

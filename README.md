@@ -16,7 +16,7 @@
 - Java 21, Spring Boot 4.1, Gradle
 - Spring Web, Validation, Data JPA, Security, JWT, springdoc-openapi
 - MySQL 8.4 + Flyway (스키마는 Flyway가 관리)
-- 파일 저장: S3 (로컬은 MinIO)
+- 파일 저장: S3 (로컬 S3 호환 저장소는 2단계에서 추가)
 - 테스트: JUnit 5, Testcontainers
 
 ## 문서
@@ -37,7 +37,30 @@
 
 ## 로컬 실행
 
-프로젝트 골격 단계에서 추가합니다. (`docker compose up -d` → `./gradlew bootRun` 예정)
+준비: JDK 21, Docker Desktop
+
+```
+docker compose up -d        # MySQL 8.4 (데이터는 볼륨에 유지)
+./gradlew bootRun           # local 프로필, http://localhost:8080
+curl http://localhost:8080/api/v1/health
+```
+
+- 처음 실행하면 Flyway가 테이블 15개(V1)와 첫 관리자(V2)를 만듭니다. 로컬 관리자: `admin` / `Admin1234!` (로컬 전용)
+- Swagger: `http://localhost:8080/api/swagger-ui.html`
+- 테스트: `./gradlew test` (Testcontainers가 MySQL 8.4를 따로 띄움, Docker 필요)
+- DB를 처음 상태로: `docker compose down -v` (로컬 데이터 삭제)
+
+## 운영 배포 (EC2)
+
+```
+cp .env.example .env        # 값 채우기 (BCrypt 해시처럼 $가 든 값은 작은따옴표로 감싸기)
+chmod 600 .env
+docker compose -f docker-compose.prod.yml up -d --build
+curl http://localhost/api/v1/health
+```
+
+- DB는 RDS, 파일은 S3(EC2 IAM Role). 워커는 이미지가 준비되면 `--profile workers`를 붙여 함께 띄웁니다
+- GitHub Actions(`.github/workflows/ci.yml`)가 develop·main으로 가는 PR과 develop push에서 테스트와 명세 검사를 돌립니다
 
 ## 브랜치와 커밋 규칙
 

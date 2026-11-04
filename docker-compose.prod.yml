@@ -1,0 +1,61 @@
+# 운영(EC2)용: docker compose -f docker-compose.prod.yml up -d --build
+# - 값은 같은 폴더의 .env (권한 600, git 제외). 필요한 이름은 .env.example
+# - DB는 RDS, 파일은 S3 (EC2 IAM Role). 그래서 이 파일에는 MySQL·로컬 S3가 없다
+# - 로그: docker json-file 드라이버, 파일 크기 기준 회전 (서비스당 20MB × 10개)
+# - 워커 3개는 AI 저장소 이미지가 준비되면 --profile workers를 붙여 함께 띄운다
+#   (WORKER_TYPE 등 실행 방식은 워커 저장소에 맞춰 고친다)
+name: days-eye
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "10"
+
+services:
+  api:
+    build: .
+    image: days-eye-api:latest
+    env_file: .env
+    environment:
+      JAVA_TOOL_OPTIONS: ${API_JAVA_OPTS:--Xms256m -Xmx768m}
+      TZ: UTC
+    ports:
+      - "80:8080"
+    restart: always
+    mem_limit: 1g
+    logging: *logging
+
+  worker-ocr:
+    image: ${WORKER_IMAGE:-days-eye-worker:latest}
+    profiles: ["workers"]
+    env_file: .env
+    environment:
+      WORKER_TYPE: OCR
+      TZ: UTC
+    restart: always
+    mem_limit: 512m
+    logging: *logging
+
+  worker-proof:
+    image: ${WORKER_IMAGE:-days-eye-worker:latest}
+    profiles: ["workers"]
+    env_file: .env
+    environment:
+      WORKER_TYPE: PROOFREAD
+      TZ: UTC
+    restart: always
+    mem_limit: 512m
+    logging: *logging
+
+  worker-daisy:
+    image: ${WORKER_IMAGE:-days-eye-worker:latest}
+    profiles: ["workers"]
+    env_file: .env
+    environment:
+      # 메타데이터 생성과 HWP 변환
+      WORKER_TYPE: DAISY
+      TZ: UTC
+    restart: always
+    mem_limit: 512m
+    logging: *logging
