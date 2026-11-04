@@ -31,7 +31,7 @@
 - 의존성: Spring Web, Validation, Spring Data JPA, MySQL Driver, Flyway, Spring Security, Lombok, springdoc-openapi, JWT(jjwt), AWS SDK v2 (S3), Spring Mail, Testcontainers
 - DB: MySQL 8 (로컬은 docker compose, 운영은 RDS). ORM은 JPA지만 **스키마는 Flyway가 만든다.** `ddl-auto`는 `validate`만 허용
 - 파일 저장: S3 (로컬은 MinIO, AWS SDK의 endpoint 설정만 다름)
-- 프로필: `local`(docker compose MySQL + MinIO, 메일은 로그 출력), `prod`(RDS, S3, Gmail SMTP). 운영 값은 전부 환경변수 `${...}`로 받고 기본값 없음 → 빠지면 시작 실패
+- 프로필: `local`(docker compose MySQL + MinIO, 메일은 로그 출력), `prod`(RDS, S3, Gmail SMTP). 운영 값은 전부 환경변수 `${...}`로 받고 기본값 없음 → 빠지면 시작 실패. 운영 EC2에서는 `.env` 파일(권한 600, git 제외)로 넣는다 (SSM 사용 안 함)
 - 운영 환경(확정): EC2 1대 + docker compose(api, worker-ocr, worker-proof, worker-daisy), CloudFront 기본 도메인이 HTTPS 진입점(`/api/*` → EC2 80, `/*` → S3 웹 버킷), RDS Single-AZ, S3 2개(서비스 파일·웹), EC2 IAM Role로 S3 접근, SSH는 팀 IP만. 외부 모니터링 서비스 없이 서버 로그 파일(30일 회전)과 `/health` 상태 확인 스크립트 사용. 자세한 내용은 `docs/infra/인프라_변경_정리.md`
 - 워커(OCR·교열·DAISY)는 별도 Python 저장소. OCR은 외부 OCR API, 교열은 외부 LLM API를 호출한다. 이 저장소는 서버(Spring)만 다룬다
 
@@ -170,7 +170,7 @@ com.dayseye.server
 
 - CloudFront Origin 사용자 지정 헤더 검증 필터: 헤더 값이 환경변수와 다르면 403 (local에서는 비활성, `/api/v1/health`는 제외)
 - 서비스별 로그는 docker json-file 드라이버 + 회전 설정(compose에 logging 옵션), 상태 확인은 서버 cron이 `/health`를 1분마다 호출해 3회 연속 실패 시 메일
-- `docker-compose.prod.yml`: RDS·S3·SMTP 값은 환경변수, 컨테이너 `restart: always`
+- `docker-compose.prod.yml`: RDS·S3·SMTP 값은 환경변수(EC2의 `.env`에서 읽음, 필요한 이름은 `.env.example`), 컨테이너 `restart: always`
 
 ## 하지 말 것
 

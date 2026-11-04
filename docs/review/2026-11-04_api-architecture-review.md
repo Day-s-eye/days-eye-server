@@ -17,7 +17,7 @@
 | 7 | 모르는 필드, null/미전송, 업로드 크기 | 4단계 구현 때 처리 | CLAUDE.md 구현 주의 |
 | 8 | Hibernate enum validate, MySQL 8 DDL 차이 | 1단계 구현 때 처리 | CLAUDE.md 구현 주의 |
 | 9 | 운영에서 Swagger 접근 불가 | **반영**: `/api/swagger-ui.html`, `/api/v3/api-docs` (2단계에서 화면 파일까지 /api 아래로 오는지 확인) | CLAUDE.md, openapi, README, prompts |
-| 10 | (a) SSM 읽기 권한 없음 (b) BCrypt 해시의 `$` 손상 | (a) 운영진 요청 필요, 인프라 문서에 기록 (b) 1단계 구현 때 처리 | 인프라 문서, CLAUDE.md |
+| 10 | (a) SSM 읽기 권한 없음 (b) BCrypt 해시의 `$` 손상 | (a) **해소**: SSM을 쓰지 않고 EC2 `.env`로 비밀값 주입 (권한 요청 불필요) (b) 1단계 구현 때 처리 | 인프라 문서, CLAUDE.md |
 | 11 | 변경분 폴링 유실 (커밋 지연, 초 단위, 작업만 바뀐 경우) | 5단계 이후 (serverTime을 DB NOW()로, 몇 초 겹치기 + `>=`) | - |
 | 12 | presigned URL 만료, S3 CORS, 다운로드 파일 이름 | 4단계(표지)·5단계 이후. S3 CORS가 필요하면 운영진 요청 | - |
 | 13 | 인증 코드 무작위 대입, 메일 한도 소진, 아이디 존재 노출 | **반영**: 이메일별 24시간 10회, IP별 분당 20회(429), 없는 아이디 더미 BCrypt | openapi, ERD email_codes Note, CLAUDE.md |
