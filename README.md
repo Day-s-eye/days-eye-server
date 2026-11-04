@@ -1,0 +1,60 @@
+# Day's eye 서버
+
+시각장애인용 DAISY 도서 제작 서비스의 백엔드(Spring Boot)입니다. 앱(Flutter)과 웹(React)이 호출하는 REST API를 제공하고, AI 워커와는 DB의 작업 큐(`jobs` 테이블)로 연결됩니다.
+
+## 저장소 구성
+
+| 저장소 | 내용 |
+| --- | --- |
+| [days-eye-server](https://github.com/Day-s-eye/days-eye-server) (이 저장소) | REST API, 작업 큐 등록, 메일 발송 |
+| [days_eye_app](https://github.com/Day-s-eye/days_eye_app) | 촬영·검수 앱 (Flutter) |
+| [days-eye-web](https://github.com/Day-s-eye/days-eye-web) | 웹 (React) |
+| [AI](https://github.com/Day-s-eye/AI) | OCR·교열·DAISY 변환 워커 (Python, `jobs` 테이블 폴링) |
+
+## 기술 스택
+
+- Java 21, Spring Boot 3.x, Gradle
+- Spring Web, Validation, Data JPA, Security, JWT, springdoc-openapi
+- MySQL 8 + Flyway (스키마는 Flyway가 관리)
+- 파일 저장: S3 (로컬은 MinIO)
+- 테스트: JUnit 5, Testcontainers
+
+## 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 38개 엔드포인트). **구현의 기준** |
+| `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (공통 규칙, 오류 코드, API별 메모) |
+| `docs/erd/days_eye_erd.dbml` | ERD 15개 테이블과 Flyway에서 추가할 제약 |
+| `docs/infra/` | 운영 환경 (EC2 + docker compose, CloudFront, RDS, S3) |
+| `CLAUDE.md`, `docs/prompts.md` | 개발 작업 지침과 단계별 진행 순서 |
+
+## API 기본 정보
+
+- 기본 경로: `/api/v1`
+- 인증: `Authorization: Bearer <액세스 토큰>`
+- 로컬 실행 후 Swagger: `http://localhost:8080/swagger-ui.html`
+
+## 로컬 실행
+
+프로젝트 골격 단계에서 추가합니다. (`docker compose up -d` → `./gradlew bootRun` 예정)
+
+## 브랜치와 커밋 규칙
+
+```
+feature/<단계> ──PR──▶ develop ──PR──▶ main
+```
+
+- `main`: 배포 기준. 마일스톤 시점에 `develop`에서 PR로만 합칩니다
+- `develop`: 개발 기준. 작업은 `develop`에서 `feature/<단계>` 브랜치를 만들어 PR로 합칩니다
+- `main`·`develop`에 직접 커밋하지 않습니다
+- 커밋 메시지: `feat(auth): 로그인·토큰 재발급 API` 형식 (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`)
+
+## 명세 검사
+
+API 명세와 ERD 문서 자체의 일관성을 검사합니다 (Spring 빌드와 무관).
+
+```
+npm install && pip install pyyaml
+npm run api:check
+```

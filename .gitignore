@@ -1,0 +1,51 @@
+### Gradle / Java ###
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+# VS Code Java 확장이 만드는 빌드 출력
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+*.class
+logs/
+*.log
+
+### IDE ###
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+.apt_generated
+.springBeans
+.sts4-cache
+
+### OS ###
+.DS_Store
+
+### 명세 검사 도구 (Node·Python) ###
+node_modules/
+__pycache__/
+*.pyc
+
+### 비밀값 (절대 커밋 금지) ###
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Apple 로그인 키
+*.p8
+
+### 로컬 도구 상태 ###
+.omc/
+.claude/settings.local.json
