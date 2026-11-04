@@ -1,0 +1,15 @@
+# 운영용. 값은 전부 EC2의 .env → 환경변수로 받고 기본값을 두지 않는다 (하나라도 빠지면 시작 실패)
+# 필요한 이름은 저장소 루트의 .env.example 참고
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+app:
+  # Flyway V2가 처음 한 번 넣는 첫 관리자
+  admin-seed:
+    login-id: ${ADMIN_LOGIN_ID}
+    email: ${ADMIN_EMAIL}
+    name: ${ADMIN_NAME}
+    password-hash: ${ADMIN_PASSWORD_HASH}

@@ -25,7 +25,7 @@ CLAUDE.md와 docs/ 아래 문서(openapi.yaml, ALL_APIS.md, days_eye_erd.dbml, �
 ```
 CLAUDE.md 작업 순서 1단계를 진행해.
 - Spring Boot 프로젝트 생성 (Java 21, Gradle Groovy, Jar, application.yml, 패키지 com.dayseye.server, CLAUDE.md의 의존성 목록)
-- docker-compose.yml: MySQL 8.4 + MinIO. 한 명령으로 뜨고 데이터는 볼륨에 유지
+- docker-compose.yml: MySQL 8.4 (RustFS는 2단계에서 추가). 한 명령으로 뜨고 데이터는 볼륨에 유지
 - application.yml을 local/prod 프로필로 분리. prod 값은 전부 환경변수, 기본값 없음
 - Flyway V1__init.sql: docs/erd/days_eye_erd.dbml의 15개 테이블. 각 테이블 Note에 적힌 추가 제약(복합 외래키, active_key 생성 컬럼, CHECK)을 반드시 포함
 - 시각은 UTC로 저장 (JDBC 연결 시간대 UTC), 모든 updated_at에 ON UPDATE CURRENT_TIMESTAMP
@@ -49,7 +49,7 @@ CLAUDE.md 작업 순서 2단계(공통 모듈)를 진행해.
 - 요청 ID(MDC) JSON 로깅, 비밀번호·토큰 마스킹
 - springdoc 설정: /api/swagger-ui.html, /api/v3/api-docs에서 명세와 같은 경로로 보이게 (운영에서도 CloudFront /api/*로 접근)
 - 필터 단계 오류(JWT·승인 게이트·CloudFront 헤더)도 같은 ErrorResponse로, 인증 없는 API는 만료 토큰을 무시 (CLAUDE.md "구현 주의")
-- S3 클라이언트 (local은 MinIO endpoint), presigned URL 5분 발급 유틸
+- S3 클라이언트 (local은 RustFS endpoint, docker compose에 RustFS와 버킷 생성용 AWS CLI 컨테이너 추가), presigned URL 5분 발급 유틸
 - 메일 발송 인터페이스 (local 프로필은 로그 출력, prod는 Gmail SMTP). notification_logs에 받는 사람마다 기록, 커밋 후 비동기 발송, 실패 시 바로 최대 3회 재시도
 - prod 프로필에서만 동작하는 CloudFront Origin 헤더 검증 필터 (헤더 값이 환경변수와 다르면 403, /api/v1/health는 제외)
 단위 테스트: 예외 핸들러 응답 형식, JWT 만료, 승인 게이트.
@@ -83,7 +83,7 @@ CLAUDE.md 작업 순서 4단계를 진행해. openapi.yaml의 프로젝트 API 6
 - 상세: pageCounts(상태 6개 전부 키 포함), currentJob, latestMetadataVersion, latestBookFile
 - 수정: 주인만, 보낸 필드만, status 등 정의되지 않은 필드가 오면 400 INVALID_INPUT, COMPLETED면 409
 - 삭제: deleted_at 기록, 진행 중 작업 CANCELED, COMPLETED는 ADMIN만
-- 표지: multipart, jpg/png 매직 바이트·10MB 검사, MinIO 저장, presigned URL 응답
+- 표지: multipart, jpg/png 매직 바이트·10MB 검사, RustFS 저장, presigned URL 응답
 통합 테스트: 생성 → 목록 → 상세 → 수정(status 보내면 400) → 삭제 후 404.
 끝나면 4단계와 같은 방식으로 명세 비교 표를 보여줘.
 ```
