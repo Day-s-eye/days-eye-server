@@ -42,7 +42,8 @@ dependencies {
 
 	implementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
 	runtimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
-	runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
+	// JSON 처리는 Gson 모듈 (Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않도록)
+	runtimeOnly "io.jsonwebtoken:jjwt-gson:${jjwtVersion}"
 
 	implementation platform("software.amazon.awssdk:bom:${awsSdkVersion}")
 	implementation 'software.amazon.awssdk:s3'
@@ -71,6 +72,12 @@ tasks.named('jar') {
 	enabled = false
 }
 
+// 서버·테스트 JVM은 UTC로 실행 (DB 시각이 개발 PC 시간대를 거쳐 밀리지 않도록. main()에서도 같은 설정)
 tasks.named('test') {
 	useJUnitPlatform()
+	jvmArgs '-Duser.timezone=UTC'
+}
+
+tasks.named('bootRun') {
+	jvmArgs '-Duser.timezone=UTC'
 }

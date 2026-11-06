@@ -40,13 +40,16 @@
 준비: JDK 21, Docker Desktop
 
 ```
-docker compose up -d        # MySQL 8.4 (데이터는 볼륨에 유지)
+docker compose up -d        # MySQL 8.4 + RustFS(로컬 S3), 버킷 자동 생성 (데이터는 볼륨에 유지)
 ./gradlew bootRun           # local 프로필, http://localhost:8080
 curl http://localhost:8080/api/v1/health
 ```
 
 - 처음 실행하면 Flyway가 테이블 15개(V1)와 첫 관리자(V2)를 만듭니다. 로컬 관리자: `admin` / `Admin1234!` (로컬 전용)
-- Swagger: `http://localhost:8080/api/swagger-ui.html`
+- Swagger: `http://localhost:8080/api/swagger-ui.html` (인증이 필요한 API는 오른쪽 위 Authorize에 액세스 토큰 입력)
+- RustFS(로컬 S3): S3 주소 `http://localhost:9000`, 웹 콘솔 `http://localhost:9001/rustfs/console/` (localadmin / localadmin123, 버킷 `days-eye-local`)
+- 메일: 로컬은 보내지 않고 서버 로그에 `[로컬 메일]`로 출력
+- 로그: 줄마다 `[요청 ID]`. 응답 헤더 `X-Request-Id`와 같은 값이라 오류 신고 때 이 값으로 로그를 찾습니다
 - 테스트: `./gradlew test` (Testcontainers가 MySQL 8.4를 따로 띄움, Docker 필요)
 - DB를 처음 상태로: `docker compose down -v` (로컬 데이터 삭제)
 

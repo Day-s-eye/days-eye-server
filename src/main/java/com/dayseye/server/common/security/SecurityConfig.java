@@ -1,43 +1,62 @@
 package com.dayseye.server.common.security;
 
+import com.dayseye.server.common.error.ErrorResponseWriter;
+import com.dayseye.server.user.repository.UserRepository;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * 1단계용 최소 보안 설정: /health와 Swagger만 공개, 나머지는 인증 필요.
- * JWT 필터·승인 게이트·401/403 JSON 응답은 2단계(공통 모듈)에서 추가한다.
+ * 보안 설정.
+ * 요청 → JwtAuthenticationFilter(토큰 → 사용자) → ApprovalGateFilter(미승인·반려 차단) → 경로별 인가 → 컨트롤러
+ * - 공개 경로(PublicEndpoints) 외에는 로그인 필요. 실패는 401/403 JSON (EntryPoint, AccessDeniedHandler)
+ * - 역할 검사는 컨트롤러 메서드의 @PreAuthorize("hasRole('PRODUCER')") 등으로 한다
+ * - 세션을 만들지 않는다 (매 요청 토큰). Cache-Control: no-store는 Spring Security 기본 헤더로 붙는다
  */
 @Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
+@EnableConfigurationProperties({JwtProperties.class, CloudFrontProperties.class})
 public class SecurityConfig {
 
-    private static final String[] PUBLIC_PATHS = {
-            "/api/v1/health",
-            "/api/swagger-ui.html", "/api/swagger-ui/**", "/api/v3/api-docs/**"
-    };
-
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                            JwtProvider jwtProvider,
+                                            UserRepository userRepository,
+                                            ErrorResponseWriter errorResponseWriter,
+                                            RestAuthenticationEntryPoint authenticationEntryPoint,
+                                            RestAccessDeniedHandler accessDeniedHandler) throws Exception {
+        JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(jwtProvider, userRepository);
+        ApprovalGateFilter approvalGate = new ApprovalGateFilter(errorResponseWriter);
+
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(PUBLIC_PATHS).permitAll()
-                        .anyRequest().authenticated());
+                        .requestMatchers(PublicEndpoints.PATTERNS).permitAll()
+                        .anyRequest().authenticated())
+                .exceptionHandling(handling -> handling
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(approvalGate, JwtAuthenticationFilter.class);
         return http.build();
     }
 
     /**
      * Spring Boot가 임시 비밀번호를 만들어 로그에 찍는 기본 사용자 설정을 끈다 (비밀번호 원문 로그 금지).
-     * 로그인은 2·3단계에서 JWT로 구현한다.
+     * 로그인은 JWT로만 한다.
      */
     @Bean
     UserDetailsService noDefaultUser() {
