@@ -1,9 +1,15 @@
 package com.dayseye.server.auth.controller;
 
+import com.dayseye.server.auth.dto.EmailCodeRequest;
+import com.dayseye.server.auth.dto.EmailCodeResponse;
+import com.dayseye.server.auth.dto.FindLoginIdResponse;
 import com.dayseye.server.auth.dto.LoginRequest;
 import com.dayseye.server.auth.dto.RefreshTokenRequest;
+import com.dayseye.server.auth.dto.ResetPasswordRequest;
 import com.dayseye.server.auth.dto.SignupRequest;
 import com.dayseye.server.auth.dto.TokenResponse;
+import com.dayseye.server.auth.dto.VerifyCodeRequest;
+import com.dayseye.server.auth.service.AccountRecoveryService;
 import com.dayseye.server.auth.service.AuthService;
 import com.dayseye.server.common.ratelimit.RateLimited;
 import com.dayseye.server.user.dto.MeResponse;
@@ -31,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final AccountRecoveryService accountRecoveryService;
 
     @Operation(summary = "아이디 회원가입")
     @RateLimited("signup")
@@ -58,5 +65,28 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request.refreshToken());
+    }
+
+    @Operation(summary = "계정 복구 인증 코드 발송")
+    @RateLimited("email-codes")
+    @PostMapping("/email-codes")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public EmailCodeResponse sendEmailCode(@Valid @RequestBody EmailCodeRequest request) {
+        return accountRecoveryService.sendEmailCode(request);
+    }
+
+    @Operation(summary = "아이디 찾기")
+    @RateLimited("find-id")
+    @PostMapping("/find-id")
+    public FindLoginIdResponse findLoginId(@Valid @RequestBody VerifyCodeRequest request) {
+        return accountRecoveryService.findLoginId(request);
+    }
+
+    @Operation(summary = "비밀번호 재설정")
+    @RateLimited("reset-password")
+    @PostMapping("/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        accountRecoveryService.resetPassword(request);
     }
 }
