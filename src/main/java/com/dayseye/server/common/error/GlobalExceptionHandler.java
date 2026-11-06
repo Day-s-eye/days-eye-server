@@ -2,6 +2,7 @@ package com.dayseye.server.common.error;
 
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -17,6 +18,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 /**
@@ -60,12 +63,26 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.INVALID_INPUT, fields);
     }
 
-    /** JSON 형식 오류, 타입이 맞지 않는 값, 정의되지 않은 필드(거부하도록 설정한 요청만) */
+    /**
+     * JSON 형식 오류, 타입이 맞지 않는 값(예: purpose에 없는 값, agreeTerms에 문자열), 정의되지 않은 필드(거부하도록 설정한 요청만).
+     * 어느 필드에서 났는지 알 수 있으면 fields에 넣는다.
+     */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException e) {
-        if (e.getMostSpecificCause() instanceof UnrecognizedPropertyException unknown) {
+        Throwable cause = e.getMostSpecificCause();
+        if (cause instanceof UnrecognizedPropertyException unknown) {
             return respond(ErrorCode.INVALID_INPUT,
                     List.of(new ErrorResponse.FieldError(unknown.getPropertyName(), "정의되지 않은 필드입니다")));
+        }
+        if (cause instanceof MismatchedInputException mismatch) {
+            String field = mismatch.getPath().stream()
+                    .map(JacksonException.Reference::getPropertyName)
+                    .filter(Objects::nonNull)
+                    .reduce((first, second) -> second)
+                    .orElse(null);
+            if (field != null) {
+                return respond(ErrorCode.INVALID_INPUT, List.of(new ErrorResponse.FieldError(field, "형식이 올바르지 않습니다")));
+            }
         }
         return respond(ErrorCode.INVALID_INPUT, List.of());
     }

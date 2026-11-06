@@ -122,7 +122,7 @@ com.dayseye.server
 - 첫 관리자 계정의 아이디·이메일·비밀번호 해시는 모두 환경변수
 - 소셜 로그인(`socialLogin`, `socialSignup`)은 1차 구현에서 보류. `social_accounts` 테이블은 만들고, `NO_LOCAL_ACCOUNT` 검사는 미리 넣는다
 - 잠금 순서: 프로젝트 아래(페이지·작업·메타데이터 등)를 바꾸는 모든 API는 먼저 `SELECT … FROM projects WHERE id=? AND deleted_at IS NULL FOR UPDATE`. 잠금 순서는 projects → pages → jobs로 고정 (FOR SHARE로 시작하지 않는다)
-- 요청 제한: 비로그인 인증 API(signup, login, email-codes, find-id, reset-password)는 같은 IP 분당 20회(서버 메모리, 설정값). 인증 코드는 같은 이메일 최근 24시간 10회. IP는 `X-Forwarded-For`의 마지막 값(CloudFront가 붙인 값)
+- 요청 제한: 비로그인 인증 API(signup, login, email-codes, find-id, reset-password)는 같은 IP 분당 20회(API마다 따로 셈, 서버 메모리, 설정값 `app.rate-limit`). 본문을 읽기 전에 세므로 입력이 틀린 요청도 포함. 인증 코드는 같은 이메일 최근 24시간 10회. IP는 `X-Forwarded-For`의 마지막 값(CloudFront가 붙인 값)
 - 비밀번호는 ASCII 33~126만 허용 (BCrypt 72바이트 한계). 로그인·현재 비밀번호 확인에서 규칙 밖 입력은 BCrypt를 돌리지 않고 불일치로 처리. 없는 아이디도 더미 BCrypt 비교를 한 번 돌린다
 - 기관 범위: 1차는 단일 기관 전제 (관장·관리자는 전체 프로젝트)
 - 작업 재처리(retryJob): attempts는 그대로, `max_attempts = attempts + 3` (0으로 초기화하면 job_attempts 중복으로 큐가 멈춤)
@@ -135,7 +135,7 @@ com.dayseye.server
 - 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
-- 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기)
+- 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 3단계에서 추가: IP 요청 제한은 컨트롤러 메서드에 `@RateLimited("이름")`, 비밀번호 확인·연속 실패 잠금은 `PasswordChecker`(행을 FOR UPDATE로 잠근 뒤 호출), 실패 기록을 남기고 오류로 끝내야 하는 메서드는 `@Transactional(noRollbackFor = BusinessException.class)`, 내 정보 응답은 `UserService.toMe(user)`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기), 계정은 `TestAccounts`(가입 API로 생성, 승인은 DB로), 명세 대조는 `ApiSpecConformanceTest`(구현한 API의 경로·상태 코드·필드 이름을 openapi.yaml과 자동 비교)
 - 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
 
 ## DB 규칙 (Flyway `V1__init.sql`)
