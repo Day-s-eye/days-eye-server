@@ -16,9 +16,10 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * users 테이블. 2단계에서는 인증 필터가 승인 상태·역할을 읽는 데만 쓰고, 가입·승인 같은 변경은 3단계·6단계에서 추가한다.
+ * users 테이블 (사람 자체의 정보). 로그인 수단은 local_credentials, social_accounts에 따로 있다.
  * - enum은 DB에서 VARCHAR(30)이므로 @JdbcTypeCode(VARCHAR) (Hibernate 6.2+는 MySQL에서 네이티브 ENUM을 기대함)
- * - 시각은 UTC LocalDateTime. created_at·updated_at은 DB가 채운다
+ * - 시각은 UTC LocalDateTime. created_at은 가입 응답에 바로 내보내려고 서버 시각으로 넣고, updated_at은 DB가 채운다
+ * - 승인·반려(processed_*)는 6단계 관리자 API에서 추가한다
  */
 @Entity
 @Table(name = "users")
@@ -64,9 +65,29 @@ public class User {
     @Column(name = "last_login_at")
     private LocalDateTime lastLoginAt;
 
-    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime updatedAt;
+
+    /** 아이디 가입: 승인 대기(PENDING), 역할 없음. 약관 두 개에 모두 동의했을 때만 부른다 */
+    public static User signUp(String name, String normalizedEmail, LocalDateTime nowUtc) {
+        User user = new User();
+        user.name = name;
+        user.email = normalizedEmail;
+        user.approvalStatus = ApprovalStatus.PENDING;
+        user.termsAgreedAt = nowUtc;
+        user.createdAt = nowUtc;
+        return user;
+    }
+
+    public boolean isRejected() {
+        return approvalStatus == ApprovalStatus.REJECTED;
+    }
+
+    /** 로그인 성공 시각 (로그인 방식과 관계없이 기록) */
+    public void recordLogin(LocalDateTime nowUtc) {
+        lastLoginAt = nowUtc;
+    }
 }

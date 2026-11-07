@@ -52,6 +52,18 @@ app:
     # 실패하면 바로 다시 보내는 최대 횟수와 간격(1초, 2초). 재시도 스케줄러는 없다
     max-attempts: 3
     retry-backoff: 1s
+  auth:
+    # 로그인·비밀번호 변경에서 비밀번호를 5번 연속 틀리면 10분 잠금
+    max-login-failures: 5
+    lock-duration: 10m
+    # 계정 복구 인증 코드: 10분 유효, 같은 이메일·용도는 60초 간격, 같은 이메일은 24시간 10회, 5번 틀리면 다시 받아야 함
+    code-ttl: 10m
+    code-resend-interval: 60s
+    code-daily-limit: 10
+    code-max-attempts: 5
+  rate-limit:
+    # 비로그인 인증 API(가입·로그인·인증 코드·아이디 찾기·비밀번호 재설정)는 같은 IP에서 API마다 1분에 20회까지
+    per-ip-per-minute: 20
 
 logging:
   # 로컬 로그 한 줄마다 [요청 ID] (운영은 JSON 형식에 requestId 필드로 들어감)
