@@ -1,0 +1,191 @@
+# Day's eye 서버 — Claude Code 작업 지침
+
+시각장애인용 DAISY 도서 제작 서비스의 백엔드(Spring Boot) 저장소다. 앱(Flutter)과 웹(React)이 이 서버의 REST API를 호출하고, AI 워커(Python, 별도 저장소)는 DB의 jobs 테이블을 통해 서버와 연결된다.
+
+## 기준 문서 (코드보다 우선)
+
+| 문서 | 내용 | 용도 |
+| --- | --- | --- |
+| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 38개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
+| `docs/api/endpoints.yaml` | API별 권한·사용처(앱/웹)·요구사항 매핑 | Notion 표의 원본 |
+| `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (자동 생성) | 공통 규칙·오류 코드 목록·API별 Memo를 빠르게 볼 때 |
+| `docs/erd/days_eye_erd.dbml` | ERD (15개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
+| `docs/infra/인프라_변경_정리.md` | 운영 환경 (EC2 docker compose, RDS, S3, CloudFront) | 설정 파일·compose 작성 시 참고 |
+| `docs/infra/배포_가이드.md`, `deploy/` | AWS 콘솔에서 만드는 순서·설정값, EC2 설치·배포·되돌리기·상태 확인 스크립트 | 운영 설정(.env 이름, CloudFront 헤더 등)을 바꾸면 가이드도 같이 고친다 |
+| `docs/review/` | 명세 검수 보고서와 처리 현황 | 5단계 이후에 정할 항목. 해당 단계 시작 전에 다시 본다 |
+
+명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
+상세설계서(PDF, 저장소 밖)와 저장소 문서가 다르면 **저장소 문서가 최신**이다 (2026-11-04 팀 합의, 차이 목록은 인프라 문서 6절).
+
+### 명세 관리 (원본은 저장소, Notion·ERDCloud는 보기용 사본)
+
+- 원본: `openapi.yaml`, `endpoints.yaml`, `days_eye_erd.dbml`, Flyway 마이그레이션. 여기만 고친다
+- 생성물 (손으로 고치지 않고 명령으로 다시 만들어 함께 커밋):
+  - `npm run api:notion` → `docs/api/notion/` (Notion용 API별 md·CSV) + `docs/api/ALL_APIS.md`
+  - `npm run erd:sql` → `docs/erd/days_eye_erd_erdcloud.sql` (ERDCloud 가져오기용)
+- 명세를 바꾸면: 원본 수정 → `npm run api:check` 통과 → 생성물 다시 만들기 → 같은 PR에 커밋. Notion·ERDCloud 반영은 사용자가 머지 후에 한다
+- Notion 비교: Notion을 "Markdown & CSV, 하위 페이지 포함"으로 내보내 `api_notion/`(커밋 금지)에 풀고 `npm run api:notion-diff`. Notion에만 있는 내용이 나오면 원본으로 옮길지 사용자에게 묻는다
+
+## 기술 스택과 고정된 설정
+
+- Java 21, Spring Boot 4.1.x (현재 4.1.2, SNAPSHOT·M·RC 금지. 3.5는 2026-06-30에 무료 지원 종료라 쓰지 않음), Gradle(Groovy), 패키징 Jar, 설정은 `application.yml`
+- 패키지: `com.dayseye.server`
+- 의존성: Spring Web, Validation, Spring Data JPA, MySQL Driver, Flyway, Spring Security, Lombok, springdoc-openapi, JWT(jjwt), AWS SDK v2 (S3), Spring Mail, Testcontainers
+- DB: MySQL 8.4 LTS (로컬은 docker compose `mysql:8.4`, 운영은 RDS MySQL 8.4. 8.0은 RDS 표준 지원이 2026-07-31에 끝나 추가 요금). ORM은 JPA지만 **스키마는 Flyway가 만든다.** `ddl-auto`는 `validate`만 허용
+- 파일 저장: S3 (로컬은 RustFS, AWS SDK의 endpoint 설정만 다름). 공식 MinIO 이미지 배포가 중단되어 2026-11-04에 RustFS로 결정, docker compose에는 2단계(S3 클라이언트)에서 추가. 버킷은 AWS CLI 컨테이너로 만들고 path-style 주소를 쓴다
+- 프로필: `local`(docker compose MySQL + RustFS, 메일은 로그 출력), `prod`(RDS, S3, Gmail SMTP). 운영 값은 전부 환경변수 `${...}`로 받고 기본값 없음 → 빠지면 시작 실패. 운영 EC2에서는 `.env` 파일(권한 600, git 제외)로 넣는다 (SSM 사용 안 함)
+- 운영 환경(확정): EC2 1대 + docker compose(api, worker-ocr, worker-proof, worker-daisy), CloudFront 기본 도메인이 HTTPS 진입점(`/api/*` → EC2 80, `/*` → S3 웹 버킷), RDS Single-AZ, S3 2개(서비스 파일·웹), EC2 IAM Role로 S3 접근, SSH는 팀 IP만. 외부 모니터링 서비스 없이 서버 로그 파일(30일 회전)과 `/health` 상태 확인 스크립트 사용. 자세한 내용은 `docs/infra/인프라_변경_정리.md`
+- 워커(OCR·교열·DAISY)는 별도 Python 저장소. OCR은 외부 OCR API, 교열은 외부 LLM API를 호출한다. 이 저장소는 서버(Spring)만 다룬다
+
+## 패키지 구조 (도메인별)
+
+```
+com.dayseye.server
+├── common          공통 응답·오류, 예외 핸들러, 보안(JWT 필터), 설정, 유틸
+├── auth            인증 (가입, 로그인, 토큰, 계정 복구. 소셜 로그인은 보류)
+├── user            사용자 (내 정보, 비밀번호)
+├── project         프로젝트
+├── page            페이지, 사진, 텍스트 버전
+├── review          검수 (판정, 정정)
+├── production      제작 (검증 완료, 메타데이터, 변환, 승인, 내보내기)
+├── job             작업 큐 (등록, 타임아웃 복구 스케줄러)
+├── notification    메일 발송
+└── admin           관리자
+```
+
+각 도메인 안은 `controller / dto / service / domain(entity) / repository`. Controller는 요청 검증과 변환만, 규칙은 Service에, DB 접근은 Repository에.
+
+## 반드시 지킬 규칙 (openapi.yaml 공통 규칙 16개의 요약)
+
+1. 기본 경로 `/api/v1`. 경로는 명세와 글자 단위로 같아야 한다
+2. 성공 응답은 감싸지 않고 데이터 그대로. 최상위는 항상 JSON 객체. **응답 필드는 값이 없어도 빼지 않고 null** (Jackson `Include.NON_NULL` 금지), 빈 목록은 `[]`
+3. 실패 응답은 `{ code, message, fields: [{field, reason}] }` 하나로 통일. 전역 `@RestControllerAdvice`에서 처리. 오류 코드와 메시지는 `openapi.yaml`의 `x-error-codes` 목록 그대로 (코드에서 enum으로 관리)
+4. JSON은 camelCase, id는 숫자(Long), 시각은 ISO-8601 + 시간대(`OffsetDateTime`, 서울 시간대로 응답). **DB에는 UTC로 저장** (JDBC 연결 시간대 UTC, 서버 JVM도 UTC: `main()`·bootRun·test). 엔티티 시각은 UTC `LocalDateTime`(`UtcTime.now(clock)`), 응답에서만 `UtcTime.toSeoul()`
+5. 인증: `Authorization: Bearer 액세스토큰`(JWT, 30분). 리프레시 토큰은 14일, DB에는 **SHA-256 해시만** 저장, 재발급마다 새로 발급(회전), 로그아웃·비밀번호 변경·재설정·가입 반려 시 폐기
+6. 권한: NONE / LOGIN(미승인 포함) / PRODUCER / FINAL_REVIEWER / ADMIN. 미승인(approval_status=PENDING)은 `GET /users/me`, `PUT /users/me/password`, `POST /auth/logout`만 가능, 그 외 403 `NOT_APPROVED`. 반려(REJECTED)는 인증이 필요한 모든 API에서 403 `ACCOUNT_REJECTED`. 승인 상태·역할은 JWT에 넣지 않고 요청마다 DB에서 읽는다. 권한 검사는 항상 서버에서
+7. 비밀번호는 BCrypt. 로그인·비밀번호 변경에서 비밀번호를 5회 연속 틀리면 10분 잠금(5번째 응답부터 423). 비밀번호·토큰·코드 원문은 로그에 남기지 않음
+8. 상태(프로젝트·페이지·작업)는 정해진 순서로만 바뀐다. 수정 API로는 못 바꾸고 단계 API로만. 아래 "상태 전이" 절 참고
+9. 동시 수정: `baseVersion`이 최신이 아니면 409 `VERSION_CONFLICT` + 최신본
+10. 삭제는 실제 삭제가 아니라 `projects.deleted_at` 기록(삭제 표시). 삭제된 프로젝트와 하위는 모든 API에서 404
+11. 파일은 S3에만, DB에는 키만. S3 키 규칙은 ERD 상단 Note. 이미지 응답은 5분 presigned URL
+12. 작업 등록은 **원인이 된 저장과 같은 트랜잭션**에서 (`jobs` INSERT). 워커용 API는 없다 (워커는 DB 직접 접근)
+13. 로그는 요청마다 요청 ID(MDC)를 붙인 JSON 형식
+
+## 상태 전이 (각 API description과 ERD Note에서 모은 것. 워커·스케줄러 부분은 5단계에서 확정)
+
+프로젝트 (`projects.status`)
+
+| 현재 | 다음 | 누가 | 언제 |
+| --- | --- | --- | --- |
+| (생성) | CAPTURING | API createProject | 제작 담당자가 생성 |
+| CAPTURING | METADATA_RUNNING | API completeVerification | 검증 완료 조건 통과, METADATA 작업 등록 (같은 트랜잭션) |
+| METADATA_RUNNING | METADATA_REVIEW | 워커 | 메타데이터 생성 성공 |
+| METADATA_RUNNING | (그대로) | - | 메타데이터 실패. 관리자가 retryJob으로 재처리 |
+| METADATA_REVIEW | CONVERTING | API buildBook | HWP_EXPORT 작업 등록 (같은 트랜잭션) |
+| CONVERTING | FINAL_REVIEW | 워커 | 변환 성공, 완성 파일 저장 |
+| CONVERTING | METADATA_REVIEW | 스케줄러 | 변환 작업 FAILED 확정. 제작 담당자가 buildBook으로 재시도 |
+| FINAL_REVIEW | COMPLETED | API approveBook (관장) | 확인한 파일 버전이 최신일 때 |
+| FINAL_REVIEW | METADATA_REVIEW | API returnToReview (관장) | 고칠 내용을 메일로 전달 |
+
+페이지 (`pages.status`)
+
+| 현재 | 다음 | 누가 | 언제 |
+| --- | --- | --- | --- |
+| (업로드) | UPLOADED | API uploadPage | 사진 v1 저장, OCR 작업 등록 (같은 트랜잭션) |
+| UPLOADED | OCR_DONE | 워커 | OCR 성공, 교열 작업 등록 |
+| OCR_DONE | PROOF_DONE | 워커 | 교열 성공 (반복 실패 시 OCR 결과를 넘기고 proof_skipped=true) |
+| PROOF_DONE, VERIFIED | VERIFIED / RETAKE_REQUESTED / CORRECTION_PENDING | API reviewPage | 판정 O / X_PHOTO / X_TEXT (VERIFIED는 판정 변경) |
+| CORRECTION_PENDING | PROOF_DONE | API correctPageText | HUMAN 텍스트 저장 (PROOF_DONE에서 정정하면 상태 그대로) |
+| 모든 상태 | UPLOADED | API replacePageImage | 재촬영. 진행 중 작업 CANCELED, 판정 초기화, OCR 재등록 |
+
+작업 (`jobs.status`)
+
+| 현재 | 다음 | 누가 | 언제 |
+| --- | --- | --- | --- |
+| (등록) | PENDING | API (원인 저장과 같은 트랜잭션) | 업로드·재촬영·검증 완료·변환 요청 |
+| PENDING | RUNNING | 워커 | 선점 (attempts+1, job_attempts 1행) |
+| RUNNING | DONE | 워커 | 완료 보고 (아직 자기 작업일 때만) |
+| RUNNING | PENDING | 워커 / 스케줄러 | 실패 보고(available_at 뒤로) / 하트비트 끊김 복구 |
+| PENDING | FAILED | 스케줄러 | attempts >= max_attempts. 후처리(프로젝트 상태 복귀, 알림) |
+| PENDING, RUNNING | CANCELED | API deleteProject, replacePageImage | 열린 job_attempts도 CANCELED로 닫음 |
+| FAILED | PENDING | API retryJob (관리자) | 대상이 아직 그 작업을 기다릴 때, attempts 0으로 |
+
+## 확정된 구현 결정 (2026-11-04, 명세에도 반영)
+
+- 동시성: 같은 아이디·이메일 동시 가입은 DB 중복 제약 오류를 409로 변환. 로그인 실패 횟수·인증 코드 시도 횟수는 DB에서 직접 +1(또는 행 잠금). 리프레시 토큰 폐기·인증 코드 사용·가입 승인/반려는 조건부 UPDATE로 영향받은 행이 1개일 때만 성공. 단계 API는 프로젝트 행 잠금 + `jobs.active_key` UNIQUE로 중복 등록 차단. 프로젝트 PATCH는 나중 요청이 이김(명세에 baseVersion 없음)
+- 메일: `notification_logs`에 받는 사람마다 1행, 트랜잭션 커밋 후 비동기 발송, 실패하면 바로 최대 3회 재시도 후 SENT/FAILED. 재시도 스케줄러 없음. 가입 승인 요청은 승인된 ADMIN 전원에게
+- 인증 코드: 틀린 입력 5회까지 `CODE_MISMATCH`, 그 뒤로는 맞아도 `CODE_ATTEMPTS_EXCEEDED`. 코드 없음·이미 사용은 `CODE_MISMATCH`, 10분 지나면 `CODE_EXPIRED`. 비밀번호 재설정의 새 비밀번호 규칙은 입력 검증에서 먼저 확인(코드 시도 횟수를 세지 않음)
+- 이메일은 앞뒤 공백을 지우고 소문자로 저장·비교
+- 모르는 필드 거부(400 `INVALID_INPUT`)는 명세에 `additionalProperties: false`인 요청만. PATCH는 "안 보냄"과 "null"을 구분
+- 정의되지 않은 경로·메서드(405 포함)는 404 `NOT_FOUND`
+- `currentJob`: 가장 최근 책 단위 작업이 PENDING·RUNNING·FAILED면 보여 주고 DONE이면 null
+- CORS는 local 프로필에서만 연다 (운영은 CloudFront로 같은 주소). 허용 주소는 `app.cors.allowed-origins` (기본 localhost:5173, 3000)
+- 첫 관리자 계정의 아이디·이메일·비밀번호 해시는 모두 환경변수
+- 소셜 로그인(`socialLogin`, `socialSignup`)은 1차 구현에서 보류. `social_accounts` 테이블은 만들고, `NO_LOCAL_ACCOUNT` 검사는 미리 넣는다
+- 잠금 순서: 프로젝트 아래(페이지·작업·메타데이터 등)를 바꾸는 모든 API는 먼저 `SELECT … FROM projects WHERE id=? AND deleted_at IS NULL FOR UPDATE`. 잠금 순서는 projects → pages → jobs로 고정 (FOR SHARE로 시작하지 않는다)
+- 요청 제한: 비로그인 인증 API(signup, login, email-codes, find-id, reset-password)는 같은 IP 분당 20회(API마다 따로 셈, 서버 메모리, 설정값 `app.rate-limit`). 본문을 읽기 전에 세므로 입력이 틀린 요청도 포함. 인증 코드는 같은 이메일 최근 24시간 10회. IP는 `X-Forwarded-For`의 마지막 값(CloudFront가 붙인 값)
+- 비밀번호는 ASCII 33~126만 허용 (BCrypt 72바이트 한계). 로그인·현재 비밀번호 확인에서 규칙 밖 입력은 BCrypt를 돌리지 않고 불일치로 처리. 없는 아이디도 더미 BCrypt 비교를 한 번 돌린다
+- 기관 범위: 1차는 단일 기관 전제 (관장·관리자는 전체 프로젝트)
+- 작업 재처리(retryJob): attempts는 그대로, `max_attempts = attempts + 3` (0으로 초기화하면 job_attempts 중복으로 큐가 멈춤)
+- Swagger: `/api/swagger-ui.html`, `/api/v3/api-docs` (운영에서도 CloudFront `/api/*`로 접근)
+
+## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
+
+- 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
+- 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2 4GB)
+- 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
+- 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
+- 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
+- 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 3단계에서 추가: IP 요청 제한은 컨트롤러 메서드에 `@RateLimited("이름")`, 비밀번호 확인·연속 실패 잠금은 `PasswordChecker`(행을 FOR UPDATE로 잠근 뒤 호출), 실패 기록을 남기고 오류로 끝내야 하는 메서드는 `@Transactional(noRollbackFor = BusinessException.class)`, 내 정보 응답은 `UserService.toMe(user)`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기), 계정은 `TestAccounts`(가입 API로 생성, 승인은 DB로), 명세 대조는 `ApiSpecConformanceTest`(구현한 API의 경로·상태 코드·필드 이름을 openapi.yaml과 자동 비교). 4단계에서 추가: 명세에 `additionalProperties: false`인 요청 DTO는 `@RejectUnknownFields`, PATCH는 `JsonNode`로 받아 직접 검사(예: `ProjectUpdate.parse`, Swagger 모양은 `@io.swagger...RequestBody(schema=...)`), 업로드 이미지는 `ImageFile.from(multipartFile)`(확장자+매직 바이트), 검색어는 `LikePattern.contains(q)`(이스케이프 문자 `!`), 아직 엔티티가 없는 테이블(pages·jobs·metadata_versions·book_files) 조회·취소는 각 도메인의 `*QueryRepository`(JDBC). 엔티티는 해당 단계에서 만든다
+- 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
+
+## DB 규칙 (Flyway `V1__init.sql`)
+
+- `docs/erd/days_eye_erd.dbml`의 테이블·컬럼·enum을 그대로. enum은 MySQL ENUM이 아니라 `VARCHAR(30)` + 코드 enum
+- 모든 `updated_at`에 `ON UPDATE CURRENT_TIMESTAMP`를 붙인다 (워커가 바꿔도 자동 갱신, 웹 폴링의 기준). 시각은 UTC
+- ERD Note에 적힌 추가 제약을 **반드시** 포함:
+  - `page_images` UNIQUE(id, page_id) + 복합 외래키: `pages(current_image_id, id)`, `page_texts(image_id, page_id)`, `jobs(image_id, page_id)` → `page_images(id, page_id)`
+  - `jobs.active_key` 생성 컬럼 + UNIQUE (중복 등록 방지), CHECK(OCR/PROOFREAD는 page_id·image_id 필수, METADATA/HWP_EXPORT는 둘 다 null)
+  - `metadata_versions` UNIQUE(id, project_id) + `book_files(metadata_version_id, project_id)` 복합 외래키
+- 첫 ADMIN 계정은 `V2__seed_admin.sql`로 삽입 (비밀번호는 환경변수로 받은 BCrypt 해시)
+- API용·워커용 DB 계정 분리는 운영 단계 작업 (로컬은 root로 충분)
+
+## 작업 순서 (한 번에 한 단계씩, 각 단계 끝에 실행·확인)
+
+| 단계 | 내용 | 완료 기준 |
+| --- | --- | --- |
+| 1 | 프로젝트 골격 + 로컬 환경 | `docker compose up -d` 후 `./gradlew bootRun`으로 `GET /api/v1/health` 200. Flyway V1 적용되어 15개 테이블 생성 |
+| 2 | 공통 모듈 | 오류 응답 형식·예외 핸들러·오류 코드 enum, JWT 발급·검증 필터, 권한(승인) 게이트, 요청 ID 로깅, springdoc(`/api/swagger-ui.html`), S3 클라이언트(로컬 RustFS), 메일 발송 인터페이스(local=로그) |
+| 3 | 인증·사용자 API 9개 (소셜 로그인 2개는 보류) | Swagger에서 가입 → 로그인 → 내 정보 → 토큰 갱신 → 로그아웃이 명세대로. 잠금·중복·코드 만료 오류 코드 확인 |
+| 4 | 프로젝트 API 6개 + 가입 승인 API 3개(6단계에서 앞당김, 2026-11-17 결정) | 관리자 승인 → 생성 → 목록(검색·정렬·진행률) → 상세 → 수정(status 보내면 400) → 삭제(삭제 표시) → 표지 업로드(로컬 RustFS) |
+| 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
+| 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
+
+지금 범위는 **1~4단계**다. 5단계부터는 사용자가 따로 지시할 때 시작한다.
+
+## 각 단계에서 하는 검증
+
+- 단위 테스트: 상태 전이, 권한 게이트, 토큰 회전, 작업 등록 규칙 (JUnit 5)
+- 통합 테스트: Testcontainers(MySQL)로 API 호출 → DB 확인. 최소한 "가입→로그인→프로젝트 생성" 한 흐름
+- 명세 대조: 구현한 엔드포인트의 경로·상태 코드·응답 필드가 `openapi.yaml`과 같은지 springdoc 출력(`/v3/api-docs`)과 비교. 다르면 코드를 고친다
+- 명세 검사 도구: `npm install && npm run api:check` (명세 자체의 일관성 검사 + ERDCloud SQL이 dbml과 같은지. 코드가 아니라 문서 검사). Python 의존성(pyyaml)은 `.venv`에 설치하고 `source .venv/bin/activate` 후 실행
+
+## 운영 환경에서만 켜지는 것 (prod 프로필)
+
+- CloudFront Origin 사용자 지정 헤더 검증 필터: 헤더 값이 환경변수와 다르면 403 (local에서는 비활성, `/api/v1/health`는 제외)
+- 서비스별 로그는 docker json-file 드라이버 + 회전 설정(compose에 logging 옵션), 상태 확인은 서버 cron이 `/health`를 1분마다 호출해 3회 연속 실패 시 메일
+- `docker-compose.prod.yml`: RDS·S3·SMTP 값은 환경변수(EC2의 `.env`에서 읽음, 필요한 이름은 `.env.example`), 컨테이너 `restart: always`
+
+## 하지 말 것
+
+- 명세에 없는 엔드포인트·필드를 임의로 추가하지 않는다 (필요하면 먼저 묻는다)
+- `ddl-auto=update`, Lombok `@Data`를 엔티티에 쓰기, 컨트롤러에서 Repository 직접 호출, 비밀값 하드코딩, `.env`·키 파일 커밋
+- 한 단계의 완료 기준을 확인하기 전에 다음 단계로 넘어가지 않는다
+
+## 커밋 규칙
+
+- 커밋은 중요 기능 단위로 조금 크게 묶어 작업하면서 쌓아 간다. 단계 끝에 한 번에 몰아서 올리지 않는다. 메시지는 `feat(auth): 로그인·토큰 재발급 API` 형식 (한글 설명 가능)
+- `main`·`develop`에 직접 커밋하지 않는다. `develop`에서 `feature/<단계>` 브랜치를 만들고 → `develop`으로 PR
+- `develop` → `main`은 마일스톤(배포) 시점에 PR로만
+- PR은 사용자가 직접 만든다. 브랜치를 push한 뒤 PR 제목·본문만 추천한다
+- 커밋 메시지·PR 본문에 AI 도구 이름(Co-Authored-By 등)을 넣지 않는다

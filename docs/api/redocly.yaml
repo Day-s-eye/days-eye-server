@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  no-invalid-media-type-examples: error
+  operation-4xx-response: warn
+  info-license: off
+  no-server-example.com: off

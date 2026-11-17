@@ -1,0 +1,2390 @@
+openapi: 3.1.0
+info:
+  title: Days eye API
+  version: 0.1.0
+  description: |
+    시각장애인용 DAISY 도서 제작 서비스 API.
+
+    ## 공통 규칙
+    1. 기본 경로: /api/v1 (웹 호스팅 방식이 정해지면 servers 한 줄만 바꿔 /v1로 변경 가능)
+    2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /pages, /admin), 경로 조각은 kebab-case.
+       목록·생성은 상위 자원 아래(/projects/{projectId}/pages), 하나를 다룰 때는 짧게(/pages/{pageId}).
+       상태를 바꾸는 단계 동작은 POST + 동작 이름(/projects/{projectId}/build)으로 표현
+    3. 인증: Authorization: Bearer {액세스 토큰} (30분). 리프레시 토큰(14일)은 요청 본문으로 주고받고, 재발급마다 새로 발급
+    4. 권한: 비회원(NONE) / 로그인(LOGIN, 미승인 포함) / 제작 담당자(PRODUCER) / 관장(FINAL_REVIEWER) / 관리자(ADMIN).
+       미승인 사용자는 GET /users/me, PUT /users/me/password, POST /auth/logout만 가능 (그 외 403 NOT_APPROVED)
+       반려(REJECTED) 사용자는 인증이 필요한 모든 API에서 403 ACCOUNT_REJECTED (반려할 때 리프레시 토큰도 전부 폐기)
+    5. 성공 응답: 감싸지 않고 데이터를 그대로 반환. 단, 최상위는 항상 JSON 객체 (목록도 배열을 바로 주지 않고 객체에 담음)
+    6. 실패 응답: ErrorResponse { code, message, fields } 하나로 통일. 성공·실패는 HTTP 상태 코드로 구분.
+       정의되지 않은 경로나 메서드로 호출하면 404 NOT_FOUND
+    7. 오류 코드: 대문자+밑줄 (예: LOGIN_ID_DUPLICATE). 모든 코드는 x-error-codes 목록에 등록
+    8. JSON: 이름은 camelCase, id는 숫자(int64), 값이 없으면 필드를 빼지 않고 null, 빈 목록은 []
+    9. 시각: ISO-8601, 시간대 포함, 서울 시간으로 응답 (예: 2026-10-06T14:30:00+09:00). DB에는 UTC로 저장
+    10. 목록 페이징: ?page=0&size=20 → { items, page, size, totalCount }. 책 한 권의 페이지 목록은 한 번에 반환
+    11. 파일 업로드: multipart/form-data, jpg·png, 10MB 이하 (확장자 + 매직 바이트 검사)
+    12. 이미지 전달: 응답에 5분 유효 presigned URL / 텍스트(md) 전달: JSON 본문에 그대로
+    13. 부분 수정(PATCH): 보낸 필드만 변경, null을 보내면 지움
+    14. 동시 수정: 요청에 baseVersion. 최신이 아니면 409 VERSION_CONFLICT + 최신본
+    15. 상태 변경: 수정 API로는 못 바꾸고 단계 API로만 (SVR-006 정해진 순서로만 변경)
+    16. 워커: 워커용 API 없음 (워커는 DB에 직접 접근)
+
+servers:
+- url: /api/v1
+
+tags:
+- name: 인증
+  description: 가입, 로그인, 토큰, 계정 복구 (SVR-001~004)
+- name: 사용자
+  description: 로그인한 사용자 본인 정보 (/users/me)
+- name: 프로젝트
+  description: 도서 프로젝트 목록·생성·상세·수정·표지 (SVR-006)
+- {name: 페이지, description: '사진 업로드, 페이지 목록·상세, 재촬영 (SVR-007~010)'}
+- {name: 검수, description: 'O/X 판정, 텍스트 정정 (SVR-011~012)'}
+- {name: 제작, description: '검증 완료, 메타데이터, HWP 변환, 최종 승인, 내보내기 (SVR-013~016)'}
+- {name: 관리자, description: '가입 승인, 작업 모니터링·재처리, 전체 현황 (SVR-005, SVR-020)'}
+- name: 공통
+  description: 서버 상태 확인 (INF-001, INF-004)
+x-error-codes:
+  INVALID_INPUT: {status: 400, message: 입력값이 올바르지 않습니다}
+  CODE_MISMATCH: {status: 400, message: 인증 코드가 일치하지 않습니다}
+  CODE_EXPIRED: {status: 400, message: 인증 코드가 만료되었습니다}
+  CODE_ATTEMPTS_EXCEEDED: {status: 400, message: 인증 코드 입력 횟수를 초과했습니다. 코드를 다시 받아주세요}
+  CURRENT_PASSWORD_MISMATCH: {status: 400, message: 현재 비밀번호가 일치하지 않습니다}
+  INVALID_FILE: {status: 400, message: 지원하지 않는 파일이거나 크기가 너무 큽니다}
+  UNAUTHORIZED: {status: 401, message: 로그인이 필요합니다}
+  TOKEN_EXPIRED: {status: 401, message: 로그인이 만료되었습니다}
+  TOKEN_INVALID: {status: 401, message: 유효하지 않은 인증 정보입니다}
+  INVALID_CREDENTIALS: {status: 401, message: 아이디 또는 비밀번호가 일치하지 않습니다}
+  REFRESH_TOKEN_INVALID: {status: 401, message: 다시 로그인해 주세요}
+  SOCIAL_TOKEN_INVALID: {status: 401, message: 소셜 로그인 인증에 실패했습니다}
+  SIGNUP_TOKEN_INVALID: {status: 401, message: 가입 시간이 만료되었습니다. 소셜 로그인을 다시 진행해 주세요}
+  NOT_APPROVED: {status: 403, message: 관리자 승인 대기 중입니다}
+  FORBIDDEN: {status: 403, message: 권한이 없습니다}
+  ACCOUNT_REJECTED: {status: 403, message: 가입이 반려된 계정입니다}
+  NOT_FOUND: {status: 404, message: 요청한 대상을 찾을 수 없습니다}
+  EMAIL_NOT_FOUND: {status: 404, message: 등록되지 않은 이메일입니다}
+  PROJECT_NOT_FOUND: {status: 404, message: 프로젝트를 찾을 수 없습니다}
+  PAGE_NOT_FOUND: {status: 404, message: 페이지를 찾을 수 없습니다}
+  USER_NOT_FOUND: {status: 404, message: 사용자를 찾을 수 없습니다}
+  JOB_NOT_FOUND: {status: 404, message: 작업을 찾을 수 없습니다}
+  BOOK_FILE_NOT_FOUND: {status: 404, message: 완성된 도서 파일이 없습니다}
+  VERSION_CONFLICT: {status: 409, message: 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요}
+  INVALID_STATE: {status: 409, message: 현재 진행 단계에서는 할 수 없는 작업입니다}
+  LOGIN_ID_DUPLICATE: {status: 409, message: 이미 사용 중인 아이디입니다}
+  EMAIL_DUPLICATE: {status: 409, message: 이미 가입된 이메일입니다}
+  SOCIAL_ALREADY_LINKED: {status: 409, message: 이미 가입된 소셜 계정입니다}
+  NO_LOCAL_ACCOUNT: {status: 409, message: 소셜 로그인으로 가입한 계정입니다}
+  SEQ_DUPLICATE: {status: 409, message: 이미 등록된 순번입니다. 사진을 바꾸려면 재촬영을 이용해 주세요}
+  REVIEW_NOT_READY: {status: 409, message: 교열이 끝나지 않은 페이지는 판정할 수 없습니다}
+  PAGES_NOT_VERIFIED: {status: 409, message: 검증이 끝나지 않은 페이지가 있습니다}
+  METADATA_NOT_READY: {status: 409, message: 메타데이터가 아직 만들어지지 않았습니다}
+  JOB_IN_PROGRESS: {status: 409, message: 이미 진행 중인 작업이 있습니다}
+  BOOK_FILE_CHANGED: {status: 409, message: 확인한 파일보다 새 파일이 있습니다. 다시 확인해 주세요}
+  NOT_COMPLETED: {status: 409, message: 최종 승인이 끝나지 않은 도서입니다}
+  ALREADY_PROCESSED: {status: 409, message: 이미 승인 또는 반려된 사용자입니다}
+  JOB_NOT_RETRYABLE: {status: 409, message: 다시 처리할 수 없는 작업입니다}
+  ACCOUNT_LOCKED: {status: 423, message: 로그인 시도가 많아 잠시 잠겼습니다}
+  TOO_MANY_REQUESTS: {status: 429, message: 잠시 후 다시 시도해 주세요}
+  INTERNAL_ERROR: {status: 500, message: 일시적인 오류가 발생했습니다}
+  SERVICE_UNAVAILABLE: {status: 503, message: 서버가 준비되지 않았습니다}
+
+paths:
+  /auth/signup:
+    post:
+      tags: [인증]
+      operationId: signup
+      summary: 아이디 회원가입
+      description: |
+        users(PENDING) + local_credentials 행을 한 트랜잭션으로 생성하고, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일을 보낸다
+        (받는 사람마다 notification_logs 1행, 트랜잭션이 커밋된 뒤 발송).
+        토큰은 발급하지 않음 (가입 후 로그인 화면으로 이동, APP-002).
+        같은 아이디·이메일로 동시에 가입하면 하나만 성공하고 나머지는 409 (DB 중복 제약으로 판단).
+        같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정. 관리자 메일 폭주 방지).
+      x-requirements: [SVR-002, SVR-017]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SignupRequest'}
+      responses:
+        '201':
+          description: 가입 완료 (승인 대기)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeResponse'}
+              example:
+                id: 12
+                name: 홍길동
+                email: hong@example.com
+                org:
+                approvalStatus: PENDING
+                role:
+                loginId: hong123
+                socialProviders: []
+                lastLoginAt:
+                createdAt: '2026-10-06T14:30:00+09:00'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '409':
+          description: 아이디 또는 이메일 중복
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                loginId:
+                  value: {code: LOGIN_ID_DUPLICATE, message: 이미 사용 중인 아이디입니다, fields: [{field: loginId, reason: 중복}]}
+                email:
+                  value: {code: EMAIL_DUPLICATE, message: 이미 가입된 이메일입니다, fields: [{field: email, reason: 중복}]}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/login:
+    post:
+      tags: [인증]
+      operationId: login
+      summary: 아이디 로그인
+      description: |
+        1) local_credentials에서 loginId로 찾음 → 2) locked_until 확인 → 3) BCrypt 대조
+        (실패 시 failed_login_count+1, 5회면 10분 잠금) → 4) 성공 시 실패 횟수 0, users.last_login_at 기록.
+        미승인(PENDING)도 토큰은 발급한다 (승인 대기 안내 화면용). 반려(REJECTED)는 403.
+        아이디가 없는 경우와 비밀번호가 틀린 경우는 같은 오류로 응답 (아이디 존재 여부 노출 방지).
+        잠금: 5번째로 틀린 응답부터 423. 잠긴 동안은 비밀번호가 맞아도 423이고, 10분이 지나면 실패 횟수를 0부터 다시 센다.
+        반려 여부는 비밀번호가 맞은 뒤에 확인한다 (틀린 비밀번호로 반려 여부를 알 수 없게).
+        실패 횟수는 동시에 여러 번 틀려도 빠짐없이 센다 (DB에서 직접 +1 또는 행 잠금).
+        없는 아이디도 BCrypt 비교를 한 번 돌려 응답 시간으로 아이디 존재가 드러나지 않게 한다.
+        같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
+      x-requirements: [SVR-001]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: 로그인 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          description: 아이디 또는 비밀번호 불일치
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: INVALID_CREDENTIALS, message: 아이디 또는 비밀번호가 일치하지 않습니다, fields: []}
+        '403':
+          description: 반려된 계정
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: ACCOUNT_REJECTED, message: 가입이 반려된 계정입니다, fields: []}
+        '423':
+          description: 연속 실패로 잠김
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: ACCOUNT_LOCKED, message: 로그인 시도가 많아 잠시 잠겼습니다, fields: []}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/social/{provider}:
+    post:
+      tags: [인증]
+      operationId: socialLogin
+      summary: 소셜 로그인 (구글·애플)
+      description: |
+        1차 구현에서는 보류 (추후 구현). 그동안 앱·웹은 아이디 로그인만 사용한다.
+        ID 토큰 서명 검증 후 sub로 social_accounts 조회.
+        - 있으면 로그인 → result=LOGGED_IN + 토큰
+        - 없고, 같은 이메일의 기존 사용자가 있으며 제공자가 이메일 인증을 보장하면(email_verified) 기존 계정에 연결 후 로그인
+        - 없으면 result=SIGNUP_REQUIRED + 10분짜리 signupToken (약관 동의·이름 입력 화면으로)
+        애플은 이름을 첫 인증 때만 앱에 주므로, 앱이 받은 이름을 name으로 함께 보낸다.
+      x-requirements: [SVR-001]
+      security: []
+      parameters:
+      - name: provider
+        in: path
+        required: true
+        schema: {type: string, enum: [google, apple]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SocialLoginRequest'}
+      responses:
+        '200':
+          description: 로그인 성공 또는 가입 필요
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialLoginResponse'}
+              examples:
+                loggedIn:
+                  value:
+                    result: LOGGED_IN
+                    tokens:
+                      accessToken: eyJhbGciOi...
+                      accessTokenExpiresIn: 1800
+                      refreshToken: 8f3a...e21
+                      refreshTokenExpiresIn: 1209600
+                      user:
+                        id: 7
+                        name: 김동우
+                        email: dw@example.com
+                        org: 강서점자도서관
+                        approvalStatus: APPROVED
+                        role: PRODUCER
+                        loginId:
+                        socialProviders: [GOOGLE]
+                        lastLoginAt: '2026-10-06T14:30:00+09:00'
+                        createdAt: '2026-09-30T10:00:00+09:00'
+                    signupToken:
+                    email:
+                    name:
+                signupRequired:
+                  value:
+                    result: SIGNUP_REQUIRED
+                    tokens:
+                    signupToken: eyJzaWdudXAi...
+                    email: newuser@gmail.com
+                    name: 새사용자
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          description: ID 토큰 검증 실패
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: SOCIAL_TOKEN_INVALID, message: 소셜 로그인 인증에 실패했습니다, fields: []}
+        '403':
+          description: 반려된 계정
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: ACCOUNT_REJECTED, message: 가입이 반려된 계정입니다, fields: []}
+        '409':
+          description: 같은 이메일이 있으나 제공자가 이메일 인증을 보장하지 않아 자동 연결 불가
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: EMAIL_DUPLICATE, message: 이미 가입된 이메일입니다, fields: []}
+  /auth/signup/social:
+    post:
+      tags: [인증]
+      operationId: socialSignup
+      summary: 소셜 첫 가입 완료 (약관 동의, 이름 확인)
+      description: |
+        1차 구현에서는 보류 (추후 구현).
+        users(PENDING) + social_accounts 생성, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
+      x-requirements: [SVR-002, SVR-017]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SocialSignupRequest'}
+      responses:
+        '201':
+          description: 가입 완료 (승인 대기)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          description: 가입 토큰 만료·위조
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: SIGNUP_TOKEN_INVALID, message: 가입 시간이 만료되었습니다. 소셜 로그인을 다시 진행해 주세요, fields: []}
+        '409':
+          description: 이미 가입된 소셜 계정 또는 이메일
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                linked:
+                  value: {code: SOCIAL_ALREADY_LINKED, message: 이미 가입된 소셜 계정입니다, fields: []}
+                email:
+                  value: {code: EMAIL_DUPLICATE, message: 이미 가입된 이메일입니다, fields: []}
+  /auth/refresh:
+    post:
+      tags: [인증]
+      operationId: refreshToken
+      summary: 토큰 재발급
+      description: |
+        refresh_tokens에서 token_hash로 찾아 만료·폐기 여부 확인.
+        성공 시 기존 리프레시 토큰은 폐기하고 새로 발급 (토큰 회전).
+      x-requirements: [SVR-004]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshTokenRequest'}
+      responses:
+        '200':
+          description: 재발급 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          description: 만료·폐기된 토큰 → 재로그인
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: REFRESH_TOKEN_INVALID, message: 다시 로그인해 주세요, fields: []}
+  /auth/logout:
+    post:
+      tags: [인증]
+      operationId: logout
+      summary: 로그아웃
+      description: |
+        해당 리프레시 토큰만 폐기 (다른 기기 로그인은 유지).
+        액세스 토큰이 만료된 상태에서도 로그아웃할 수 있도록 인증 헤더는 요구하지 않음.
+        이미 폐기된 토큰이어도 204 (여러 번 눌러도 같은 결과).
+      x-requirements: [SVR-004]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshTokenRequest'}
+      responses:
+        '204':
+          description: 로그아웃 완료
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+
+  /auth/email-codes:
+    post:
+      tags: [인증]
+      operationId: sendEmailCode
+      summary: 계정 복구 인증 코드 발송
+      description: |
+        6자리 코드를 만들어 해시만 email_codes에 저장하고 메일 발송. 유효시간 10분.
+        같은 이메일·용도로 60초 안에 다시 요청하면 429 (동시에 요청해도 코드는 하나만 발급).
+        같은 이메일로 최근 24시간 동안 10회를 넘게 발급하면 429 (용도 합산. 코드 무작위 대입과 메일 한도 소진 방지).
+        같은 IP에서 1분에 20회를 넘게 요청해도 429 (서버 메모리 기준, 값은 설정으로 조정).
+        소셜 전용 가입자는 찾을 아이디·재설정할 비밀번호가 없으므로 409 NO_LOCAL_ACCOUNT.
+      x-requirements: [SVR-003, SVR-017]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailCodeRequest'}
+      responses:
+        '202':
+          description: 발송 요청 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EmailCodeResponse'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '404':
+          description: 미등록 이메일 (SVR-003 예외 처리)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: EMAIL_NOT_FOUND, message: 등록되지 않은 이메일입니다, fields: []}
+        '409':
+          description: 소셜 전용 가입자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: NO_LOCAL_ACCOUNT, message: 소셜 로그인으로 가입한 계정입니다, fields: []}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/find-id:
+    post:
+      tags: [인증]
+      operationId: findLoginId
+      summary: 아이디 찾기
+      description: |
+        - 코드 확인 후 아이디 전체는 메일로 보내고(SVR-003 완료 조건), 화면에는 가린 아이디만 보여준다.
+        - 코드 규칙: 이 API의 용도(FIND_ID)로 발급된 코드 중 가장 최근 것만 유효 (다른 용도 코드는 CODE_MISMATCH).
+        - 사용하면 used_at을 기록해 다시 쓸 수 없음 (동시에 제출해도 한 번만 사용됨). 틀리면 attempt_count+1.
+        - 틀린 입력 5회까지는 CODE_MISMATCH, 그 뒤로는 맞아도 CODE_ATTEMPTS_EXCEEDED (코드를 다시 받아야 함).
+        - 코드가 없거나 이미 쓴 코드면 CODE_MISMATCH, 10분이 지났으면 CODE_EXPIRED.
+        - 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
+      x-requirements: [SVR-003, SVR-017]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VerifyCodeRequest'}
+      responses:
+        '200':
+          description: 아이디 안내 메일 발송 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FindLoginIdResponse'}
+        '400':
+          $ref: '#/components/responses/CodeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/reset-password:
+    post:
+      tags: [인증]
+      operationId: resetPassword
+      summary: 비밀번호 재설정
+      description: |
+        - 새 비밀번호 규칙 확인(입력 검증 단계, 코드 시도 횟수를 세지 않음) → 코드 확인 → password_hash 변경 → 잠금·실패 횟수 초기화 → 그 사용자의 리프레시 토큰 전부 폐기 (모든 기기 로그아웃, 7.3).
+        - 코드 규칙: 이 API의 용도(RESET_PW)로 발급된 코드 중 가장 최근 것만 유효 (다른 용도 코드는 CODE_MISMATCH).
+        - 사용하면 used_at을 기록해 다시 쓸 수 없음 (동시에 제출해도 한 번만 사용됨). 틀리면 attempt_count+1.
+        - 틀린 입력 5회까지는 CODE_MISMATCH, 그 뒤로는 맞아도 CODE_ATTEMPTS_EXCEEDED (코드를 다시 받아야 함).
+        - 코드가 없거나 이미 쓴 코드면 CODE_MISMATCH, 10분이 지났으면 CODE_EXPIRED.
+        - 같은 IP에서 1분에 20회를 넘게 요청하면 429 (서버 메모리 기준, 값은 설정으로 조정).
+      x-requirements: [SVR-003]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResetPasswordRequest'}
+      responses:
+        '204':
+          description: 변경 완료
+        '400':
+          $ref: '#/components/responses/CodeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /users/me:
+    get:
+      tags:
+      - 사용자
+      operationId: getMe
+      summary: 내 정보 조회
+      description: 미승인 사용자도 호출 가능. 앱·웹은 approvalStatus로 승인 대기 화면을 보여준다. 반려된 사용자는 403 ACCOUNT_REJECTED.
+      x-requirements: [SVR-001]
+      x-allow-unapproved: true
+      responses:
+        '200':
+          description: 내 정보
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountRejected'
+
+  /users/me/password:
+    put:
+      tags:
+      - 사용자
+      operationId: changePassword
+      summary: 비밀번호 변경
+      description: |
+        현재 비밀번호 확인 후 새 비밀번호로 교체. 이 사용자의 리프레시 토큰 전부 폐기 → 다시 로그인 필요.
+        현재 비밀번호가 틀리면 로그인 실패 횟수에 합산한다 (5번째로 틀린 응답부터 423, 10분 잠금).
+        액세스 토큰을 가진 사람이 현재 비밀번호를 무작위로 맞혀 보는 것을 막기 위함.
+        잠긴 동안은 현재 비밀번호가 맞아도 423이고, 로그인도 423 (로그인 실패로 잠긴 경우도 같음).
+        이미 발급된 액세스 토큰은 만료(최대 30분)까지 유효하다. 반려된 사용자는 403 ACCOUNT_REJECTED.
+      x-requirements: [SVR-004]
+      x-allow-unapproved: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangePasswordRequest'}
+      responses:
+        '204':
+          description: 변경 완료
+        '400':
+          description: 입력 오류 또는 현재 비밀번호 불일치
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                mismatch:
+                  value: {code: CURRENT_PASSWORD_MISMATCH, message: 현재 비밀번호가 일치하지 않습니다, fields: [{field: currentPassword, reason: 불일치}]}
+                invalid:
+                  value: {code: INVALID_INPUT, message: 입력값이 올바르지 않습니다, fields: [{field: newPassword, reason: '8~64자, 영문·숫자·특수문자 포함'}]}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountRejected'
+        '409':
+          description: 소셜 전용 가입자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: NO_LOCAL_ACCOUNT, message: 소셜 로그인으로 가입한 계정입니다, fields: []}
+        '423':
+          description: 현재 비밀번호를 연속으로 틀려 잠김 (로그인 잠금과 같은 횟수)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: ACCOUNT_LOCKED, message: 로그인 시도가 많아 잠시 잠겼습니다, fields: []}
+  /projects:
+    get:
+      tags: [프로젝트]
+      operationId: listProjects
+      summary: 프로젝트 목록
+      description: |
+        - 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관장(FINAL_REVIEWER)·관리자(ADMIN)는 전체.
+          1차는 단일 기관 운영을 전제로 한다 (여러 기관이 쓰게 되면 소속 기관 기준으로 범위를 좁혀야 함).
+        - 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. pages 상태 집계로 계산하며 저장하지 않음.
+        - 프로젝트가 없거나 검색 결과가 없으면 404가 아니라 200 + items: [] (WEB-003 '프로젝트가 없는 경우'는 화면에서 안내).
+        - 삭제된 프로젝트(deleted_at 있음)는 제외한다.
+      x-requirements: [SVR-006, WEB-003]
+      parameters:
+      - name: q
+        in: query
+        description: 검색어. 프로젝트명, 도서명, 저자에서 부분 일치
+        schema: {type: string, maxLength: 100}
+      - name: status
+        in: query
+        description: 진행 단계로 거르기
+        schema: {type: string, enum: [CAPTURING, METADATA_RUNNING, METADATA_REVIEW, CONVERTING, FINAL_REVIEW, COMPLETED], x-db: projects.status}
+      - name: sort
+        in: query
+        description: 정렬 기준
+        schema: {type: string, enum: [updatedAt, createdAt, name, bookTitle], default: updatedAt}
+      - name: order
+        in: query
+        schema: {type: string, enum: [desc, asc], default: desc}
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 프로젝트 목록
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectPage'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [프로젝트]
+      operationId: createProject
+      summary: 프로젝트 생성
+      description: 제작 담당자만. 상태는 CAPTURING(촬영 중)으로 시작하고 요청자가 주인(owner)이 된다.
+      x-requirements: [SVR-006]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectCreateRequest'}
+      responses:
+        '201':
+          description: 생성 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDetail'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /projects/{projectId}:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [프로젝트]
+      operationId: getProject
+      summary: 프로젝트 상세
+      description: |
+        - 주인, 관장, 관리자만 조회 가능 (그 외 403).
+        - 페이지 상태별 개수, 진행 중인 책 단위 작업(메타데이터·HWP 변환), 최신 메타데이터·완성 파일 정보를 함께 준다.
+        - 웹은 이 정보로 지금 어느 검수 화면으로 갈 수 있는지 정한다 (WEB-004).
+        - 검수 이어서 진행: pageCounts.PROOF_DONE 또는 CORRECTION_PENDING이 있으면 페이지 목록 API(status 필터, 순번 순)에서 첫 페이지로 이동한다.
+        - 삭제된 프로젝트는 404 PROJECT_NOT_FOUND. 그 아래 페이지도 페이지 API에서 404.
+      x-requirements: [SVR-006, WEB-004]
+      responses:
+        '200':
+          description: 프로젝트 상세
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDetail'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+    patch:
+      tags: [프로젝트]
+      operationId: updateProject
+      summary: 도서 정보 수정
+      description: |
+        - 주인만. 보낸 필드만 바뀐다 (선택 항목은 null을 보내면 지움).
+        - 상태는 여기서 바꿀 수 없고 각 단계 API로만 바뀐다 (SVR-006). status처럼 정의되지 않은 필드를 보내면 무시하지 않고 400 INVALID_INPUT으로 거부한다 (잘못된 상태 변경 안내).
+        - 완료(COMPLETED)된 프로젝트는 수정 불가 (409 INVALID_STATE).
+        - 참고: 메타데이터 생성(검증 완료) 이후 바꾼 도서 정보는 이미 만든 서지 정보에 자동 반영되지 않는다.
+      x-requirements: [SVR-006, WEB-005]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectUpdateRequest'}
+      responses:
+        '200':
+          description: 수정 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDetail'}
+        '400':
+          description: 입력값 오류 또는 수정할 수 없는 필드
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalid:
+                  value:
+                    code: INVALID_INPUT
+                    message: 입력값이 올바르지 않습니다
+                    fields:
+                    - field: isbn
+                      reason: ISBN 형식이 아닙니다
+                statusField:
+                  value:
+                    code: INVALID_INPUT
+                    message: 입력값이 올바르지 않습니다
+                    fields:
+                    - field: status
+                      reason: 상태는 수정할 수 없습니다. 단계별 API를 사용하세요
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+
+    delete:
+      tags: [프로젝트]
+      operationId: deleteProject
+      summary: 프로젝트 삭제
+      description: |
+        - 주인 또는 관리자. 완료(COMPLETED)된 도서는 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE). 완성본은 도서관 자산이라 실수로 지우지 않게 하려는 것.
+        - 실제로 지우지 않고 projects.deleted_at에 시각만 기록한다 (삭제 표시 방식). 이력(다운로드 기록, 작업 시도 이력)은 남고, 필요하면 관리자가 DB에서 복구할 수 있다.
+        - 한 트랜잭션으로: deleted_at 기록 → 이 프로젝트의 대기·진행 중 작업을 CANCELED로 (끝나지 않은 시도 이력 job_attempts도 CANCELED로 닫음). 늦게 끝난 워커 결과는 완료 보고 규칙(아직 내 작업인지 확인)으로 버려진다.
+        - 삭제 후에는 이 프로젝트와 하위 페이지를 모든 API가 없는 것으로 취급한다 (목록에서 제외, 조회는 404).
+        - S3 파일은 바로 지우지 않는다 (정리 시점은 인프라 단계에서 결정).
+        - 요구사항명세서 SVR-006에 없는 기능을 팀 합의로 추가함.
+      x-requirements: [SVR-006]
+      responses:
+        '204':
+          description: 삭제 완료
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409':
+          description: 주인이 완료된 도서를 삭제하려 함
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: [{field: status, reason: 완료된 도서는 관리자만 삭제할 수 있습니다}]}
+  /projects/{projectId}/cover:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    put:
+      tags: [프로젝트]
+      operationId: uploadProjectCover
+      summary: 표지 이미지 업로드
+      description: |
+        - 주인만. jpg/png, 10MB 이하 (확장자와 매직 바이트로 검사).
+        - 기존 표지는 교체. S3 키는 projects.cover_key에 저장.
+        - 완료(COMPLETED)된 프로젝트는 409 INVALID_STATE.
+      x-requirements: [WEB-005]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: {type: string, format: binary, description: 'jpg 또는 png, 10MB 이하'}
+      responses:
+        '200':
+          description: 업로드 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CoverResponse'}
+        '400':
+          description: 형식·크기 오류
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: INVALID_FILE, message: 지원하지 않는 파일이거나 크기가 너무 큽니다, fields: [{field: image, reason: 'jpg, png만 가능 (10MB 이하)'}]}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+
+
+  /projects/{projectId}/pages:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [페이지]
+      operationId: uploadPage
+      summary: 사진 업로드 (페이지 생성)
+      description: |
+        - 주인만. 프로젝트가 CAPTURING(촬영·검수 중)일 때만 (그 외 409 INVALID_STATE).
+        - 형식·크기 검사(jpg/png 매직 바이트, 10MB) → S3 저장 → 한 트랜잭션으로 페이지 생성, 사진 v1 추가, 현재 사진 연결, OCR 작업 등록 (SVR-018 저장과 함께 등록).
+        - S3 저장이나 DB 저장이 실패하면 페이지와 작업을 만들지 않는다 (재시도 가능).
+        - 같은 순번이 이미 있으면 409 SEQ_DUPLICATE + 이미 있는 페이지 정보. 앱은 재전송한 사진이 이미 저장된 것인지 이 정보로 판단한다 (업로드 재시도 시 중복 방지).
+        - 2쪽 촬영(DOUBLE)은 앱이 잘라서 순번을 이어 두 번 보낸다 (페이지 2개).
+      x-requirements: [SVR-007, SVR-018]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/PageUploadForm'}
+      responses:
+        '201':
+          description: 업로드 완료 (OCR 대기)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageSummary'}
+        '400':
+          description: 입력값·파일 오류
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                file:
+                  value: {code: INVALID_FILE, message: 지원하지 않는 파일이거나 크기가 너무 큽니다, fields: [{field: image, reason: 'jpg, png만 가능 (10MB 이하)'}]}
+                seq:
+                  value: {code: INVALID_INPUT, message: 입력값이 올바르지 않습니다, fields: [{field: seq, reason: 1 이상이어야 합니다}]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409':
+          description: 같은 순번 존재 또는 촬영 단계가 아님
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/SeqConflictResponse'
+                - $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                seq:
+                  value:
+                    code: SEQ_DUPLICATE
+                    message: 이미 등록된 순번입니다. 사진을 바꾸려면 재촬영을 이용해 주세요
+                    fields: [{field: seq, reason: 중복}]
+                    latest: {pageId: 35, seq: 15, imageVersion: 1, uploadedAt: '2026-10-06T14:20:00+09:00'}
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+    get:
+      tags: [페이지]
+      operationId: listPages
+      summary: 페이지 목록 (사진첩·검수 탐색·재촬영 목록)
+      description: |
+        - 주인, 관장, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
+        - status로 거르기: 재촬영 목록은 status=RETAKE_REQUESTED (SVR-010), 검수 대기는 status=PROOF_DONE.
+        - 실시간 반영(3.2.3, 2초): 웹은 2~3초마다 updatedSince=직전 응답의 serverTime으로 호출해 바뀐 페이지만 받는다.
+        - 진행률(progress)은 updatedSince와 관계없이 항상 책 전체 기준.
+        - 서버 규칙: 페이지의 OCR·교열 작업이 실패해도 pages.updated_at을 갱신해, 폴링하는 화면이 실패를 알 수 있게 한다.
+      x-requirements: [SVR-008, SVR-010]
+      parameters:
+      - name: status
+        in: query
+        description: '여러 개면 반복 (status=PROOF_DONE&status=CORRECTION_PENDING)'
+        schema:
+          type: array
+          items: {$ref: '#/components/schemas/PageStatus'}
+        style: form
+        explode: true
+      - name: updatedSince
+        in: query
+        description: 이 시각 이후 바뀐 페이지만
+        schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: 페이지 목록. 페이지가 없으면 items가 빈 배열 (앱은 촬영 안내)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageList'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+  /pages/{pageId}:
+    parameters:
+    - $ref: '#/components/parameters/PageId'
+    get:
+      tags: [페이지]
+      operationId: getPage
+      summary: 페이지 상세 (원본·OCR·교열·최신 텍스트)
+      description: |
+        - 주인, 관장, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
+        - 결과가 아직 없으면 해당 텍스트는 null이고 processing에 작업 상태(대기·진행 중·실패)가 담긴다 (SVR-009 결과 미생성 시 처리 상태 안내).
+        - prevPageId·nextPageId로 검수 화면에서 앞뒤 페이지로 바로 이동 (WEB-009).
+      x-requirements: [SVR-009]
+      responses:
+        '200':
+          description: 페이지 상세
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageDetail'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/PageNotFound'}
+  /pages/{pageId}/image:
+    parameters:
+    - $ref: '#/components/parameters/PageId'
+    put:
+      tags: [페이지]
+      operationId: replacePageImage
+      summary: 재촬영 (사진 교체)
+      description: |
+        - 주인만. 프로젝트가 CAPTURING일 때만 (그 외 409). 어떤 페이지 상태에서든 가능하고 순번은 유지된다.
+        - 새 사진을 S3에 먼저 저장한 뒤, 한 트랜잭션으로: 이 페이지의 진행 중 작업 CANCELED → 사진 v(n+1) 추가 → 현재 사진 교체 → 상태 UPLOADED, 판정·판정자·쪽번호·교열 건너뜀 초기화 → OCR 작업 등록 (SVR-010).
+        - 저장이 실패하면 기존 사진과 결과가 그대로 남는다 (APP-008 취소·업로드 실패 시 기존 이미지 유지).
+        - 이전 사진과 그 텍스트는 지우지 않고 이력으로 남는다. 재촬영 요청(RETAKE_REQUESTED)은 이 단계에서 해제된다.
+      x-requirements: [SVR-010, SVR-018]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/PageImageForm'}
+      responses:
+        '200':
+          description: 교체 완료 (OCR 대기)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageSummary'}
+        '400': {$ref: '#/components/responses/InvalidFile'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/PageNotFound'}
+        '409': {$ref: '#/components/responses/InvalidState'}
+  /pages/{pageId}/review:
+    parameters:
+    - $ref: '#/components/parameters/PageId'
+    post:
+      tags: [검수]
+      operationId: reviewPage
+      summary: O/X 판정
+      description: |
+        - 주인만. 프로젝트가 CAPTURING일 때만.
+        - 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경). 그 외(OCR·교열 진행 중, 재촬영 대기, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+        - O → VERIFIED, X_PHOTO → RETAKE_REQUESTED (앱 재촬영 목록에 나타남), X_TEXT → CORRECTION_PENDING (SVR-011).
+        - 판정자·시각 기록, 응답에 갱신된 진행률 포함.
+      x-requirements: [SVR-011]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewRequest'}
+      responses:
+        '200':
+          description: 판정 저장
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewResponse'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/PageNotFound'}
+        '409':
+          description: 판정할 수 없는 상태
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                notReady:
+                  value: {code: REVIEW_NOT_READY, message: 교열이 끝나지 않은 페이지는 판정할 수 없습니다, fields: []}
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+  /pages/{pageId}/texts:
+    parameters:
+    - $ref: '#/components/parameters/PageId'
+    post:
+      tags: [검수]
+      operationId: correctPageText
+      summary: 텍스트 정정 (새 버전 저장)
+      description: |
+        - 주인만. 프로젝트가 CAPTURING일 때만. 검증 완료 이후의 오타는 DAISY 검수(메타데이터)에서 고친다.
+        - 고칠 수 있는 페이지 상태: PROOF_DONE, CORRECTION_PENDING. VERIFIED는 먼저 판정을 바꿔야 함 (409 INVALID_STATE).
+        - baseVersion이 현재 사진 기준 최신 버전이 아니면 409 VERSION_CONFLICT + 최신 텍스트 (SVR-012 다른 사람이 먼저 수정한 경우 최신본 안내).
+        - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (이전 버전 보존). CORRECTION_PENDING이었으면 PROOF_DONE으로 돌아가 다시 판정을 기다린다.
+      x-requirements: [SVR-012]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TextCorrectionRequest'}
+      responses:
+        '201':
+          description: 새 버전 저장
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TextCorrectionResponse'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/PageNotFound'}
+        '409':
+          description: 버전 충돌 또는 고칠 수 없는 상태
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/TextConflictResponse'
+                - $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                conflict:
+                  value:
+                    code: VERSION_CONFLICT
+                    message: 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요
+                    fields: [{field: baseVersion, reason: 최신 버전은 3입니다}]
+                    latest:
+                      version: 3
+                      kind: HUMAN
+                      content: 다른 사람이 고친 본문
+                      confidence:
+                      imageVersion: 2
+                      createdBy: {id: 9, name: 김호섭}
+                      createdAt: '2026-10-06T14:28:00+09:00'
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+    get:
+      tags: [검수]
+      operationId: listPageTexts
+      summary: 텍스트 버전 이력
+      description: |
+        - 주인, 관장, 관리자. 최신 버전부터.
+        - 기본은 현재 사진의 버전만. allImages=true면 재촬영 전 사진의 텍스트까지 (imageVersion으로 구분).
+      x-requirements: [SVR-012]
+      parameters:
+      - name: allImages
+        in: query
+        schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: 버전 목록
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TextVersionList'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/PageNotFound'}
+  /projects/{projectId}/verify-complete:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [제작]
+      operationId: completeVerification
+      summary: 검증 완료 (메타데이터 작업 시작)
+      description: |
+        - 주인만. 프로젝트가 CAPTURING일 때만.
+        - 막는 조건 (SVR-013): 페이지가 없음, O 판정이 안 된 페이지, 재촬영 대기 페이지, 1부터 마지막 순번 사이의 빈 순번(촬영 누락). 하나라도 있으면 409 PAGES_NOT_VERIFIED + 해당 목록.
+        - 통과하면 한 트랜잭션으로 프로젝트를 METADATA_RUNNING으로 바꾸고 METADATA 작업 등록 (SVR-018). 이 시점부터 페이지 텍스트는 고정된다.
+        - 작업이 실패하면 프로젝트는 METADATA_RUNNING에 머물고 상세의 currentJob이 FAILED로 보인다. 재처리는 관리자 작업 재처리 API로.
+      x-requirements: [SVR-013, SVR-018, WEB-012]
+      responses:
+        '202':
+          description: 메타데이터 작업 등록
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobAccepted'}
+              example:
+                projectStatus: METADATA_RUNNING
+                job: {type: METADATA, status: PENDING, lastError: null}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409':
+          description: 검증이 끝나지 않음 또는 촬영 단계가 아님
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/VerificationBlockedResponse'
+                - $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                blocked:
+                  value:
+                    code: PAGES_NOT_VERIFIED
+                    message: 검증이 끝나지 않은 페이지가 있습니다
+                    fields: []
+                    blocking:
+                      notVerified: [{pageId: 40, seq: 20, status: PROOF_DONE}]
+                      retakeRequested: [{pageId: 35, seq: 15, status: RETAKE_REQUESTED}]
+                      missingSeqs: [33]
+                      noPages: false
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+  /projects/{projectId}/metadata:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [제작]
+      operationId: getMetadata
+      summary: DAISY 구조(메타데이터) 조회
+      description: |
+        - 주인, 관장, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
+        - 아직 없으면 404가 아니라 200 + status(NOT_STARTED·PROCESSING·FAILED)와 작업 정보 (SVR-014 미생성 시 처리 상태 안내).
+        - 블록 종류(MetadataBlock.type)와 필드는 AI 담당과 최종 확정 예정인 초안.
+      x-requirements: [SVR-014]
+      responses:
+        '200':
+          description: 메타데이터 또는 처리 상태
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MetadataResponse'}
+              examples:
+                ready:
+                  value:
+                    status: READY
+                    version: 2
+                    source: HUMAN
+                    createdBy: {id: 7, name: 김동우}
+                    createdAt: '2026-10-06T15:00:00+09:00'
+                    document:
+                      biblio: {title: 어린 왕자, author: 앙투안 드 생텍쥐페리, publisher: 열린책들, publishedDate: '2015-10-25', producedYear: 2026, producer: 강서점자도서관, needsCheck: []}
+                      blocks:
+                      - {id: b1, type: page_mark, level: null, text: null, pageNo: '1', blank: false, value: null, needsCheck: false, editedByHuman: false}
+                      - {id: b2, type: heading, level: 1, text: 1장, pageNo: null, blank: false, value: null, needsCheck: false, editedByHuman: true}
+                      - {id: b3, type: paragraph, level: null, text: 여섯 살 적에 나는 그림을 보았다., pageNo: null, blank: false, value: null, needsCheck: false, editedByHuman: false}
+                    needsCheckCount: 0
+                    job:
+                processing:
+                  value:
+                    status: PROCESSING
+                    version:
+                    source:
+                    createdBy:
+                    createdAt:
+                    document:
+                    needsCheckCount: 0
+                    job: {type: METADATA, status: RUNNING, lastError: null}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+    put:
+      tags: [제작]
+      operationId: updateMetadata
+      summary: DAISY 구조 수정 (새 버전 저장)
+      description: |
+        - 주인만. 프로젝트가 METADATA_REVIEW일 때만 (최종 확인 중이면 관장이 먼저 검수 화면으로 되돌려야 함).
+        - baseVersion이 최신이 아니면 409 VERSION_CONFLICT + 최신 버전 정보.
+        - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (SVR-014 수정본을 새 버전으로 저장). 기준 버전과 달라진 블록은 서버가 editedByHuman=true로 표시해, 규칙을 다시 돌려도 덮어쓰지 않게 한다 (6.5).
+      x-requirements: [SVR-014]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MetadataUpdateRequest'}
+      responses:
+        '200':
+          description: 새 버전 저장
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MetadataResponse'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409':
+          description: 버전 충돌 또는 수정할 수 없는 단계
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/MetadataConflictResponse'
+                - $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                conflict:
+                  value:
+                    code: VERSION_CONFLICT
+                    message: 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요
+                    fields: [{field: baseVersion, reason: 최신 버전은 3입니다}]
+                    latest: {version: 3, source: HUMAN, createdAt: '2026-10-06T15:10:00+09:00'}
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+  /projects/{projectId}/build:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [제작]
+      operationId: buildBook
+      summary: HWP 변환 요청
+      description: |
+        - 주인만. 프로젝트가 METADATA_REVIEW일 때만. 메타데이터가 없으면 409 METADATA_NOT_READY.
+        - 한 트랜잭션으로 프로젝트를 CONVERTING으로 바꾸고 최신 메타데이터 버전으로 HWP_EXPORT 작업 등록 (SVR-015, SVR-018).
+        - 변환이 끝나면 워커가 완성 파일을 저장하고 프로젝트를 FINAL_REVIEW로 바꾸며, 제작 담당자에게 변환 완료 메일 (SVR-017).
+        - 변환이 실패하면 프로젝트는 METADATA_REVIEW로 돌아가고 currentJob에 실패 사유가 남는다. 다시 이 API를 부르면 재시도 (SVR-015 실패 시 사유 안내 및 재시도).
+      x-requirements: [SVR-015, SVR-018]
+      responses:
+        '202':
+          description: 변환 작업 등록
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobAccepted'}
+              example:
+                projectStatus: CONVERTING
+                job: {type: HWP_EXPORT, status: PENDING, lastError: null}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409':
+          description: 변환할 수 없는 단계
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                noMetadata:
+                  value: {code: METADATA_NOT_READY, message: 메타데이터가 아직 만들어지지 않았습니다, fields: []}
+                running:
+                  value: {code: JOB_IN_PROGRESS, message: 이미 진행 중인 작업이 있습니다, fields: []}
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+  /projects/{projectId}/final-approve:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [제작]
+      operationId: approveBook
+      summary: 최종 승인 (관장)
+      description: |
+        - 관장(FINAL_REVIEWER)만. 프로젝트가 FINAL_REVIEW일 때만.
+        - bookFileVersion은 관장이 미리보기로 확인한 완성 파일 버전. 최신 파일과 다르면 409 BOOK_FILE_CHANGED (확인하지 않은 파일을 승인하는 일 방지).
+        - 승인자·시각을 기록하고 COMPLETED로 변경 (SVR-015, WEB-013 최종 완료). 이후 내보내기 가능.
+      x-requirements: [SVR-015]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApproveBookRequest'}
+      responses:
+        '200':
+          description: 승인 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDetail'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409':
+          description: 승인할 수 없는 단계 또는 파일이 바뀜
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                changed:
+                  value: {code: BOOK_FILE_CHANGED, message: 확인한 파일보다 새 파일이 있습니다. 다시 확인해 주세요, fields: [{field: bookFileVersion, reason: 최신 파일 버전은 2입니다}]}
+                state:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+  /projects/{projectId}/return:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [제작]
+      operationId: returnToReview
+      summary: 검수 화면으로 되돌리기 (관장)
+      description: |
+        - 관장만. 프로젝트가 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
+        - reason은 제작 담당자에게 검수 요청 메일로 전달 (SVR-017). DB에는 저장하지 않는다.
+        - 제작 담당자는 DAISY 구조를 고친 뒤 다시 HWP 변환을 요청한다.
+      x-requirements: [WEB-013, SVR-017]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReturnRequest'}
+      responses:
+        '200':
+          description: 되돌림 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDetail'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/ProjectNotFound'}
+        '409': {$ref: '#/components/responses/InvalidState'}
+  /projects/{projectId}/export:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [제작]
+      operationId: exportBook
+      summary: 완성 파일 다운로드
+      description: |
+        - 주인, 관장, 관리자. 프로젝트가 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 프로젝트 안내).
+        - 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고, 다운로드 기록(export_logs)을 남긴다.
+        - 파일이 없으면 404 BOOK_FILE_NOT_FOUND (SVR-016 파일 없음 안내).
+      x-requirements: [SVR-016]
+      responses:
+        '200':
+          description: 다운로드 URL
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExportResponse'}
+              example:
+                downloadUrl: 'https://days-eye.s3.ap-northeast-2.amazonaws.com/projects/3/books/v1.hwpx?X-Amz-Expires=300'
+                expiresAt: '2026-10-06T16:05:00+09:00'
+                fileName: 어린 왕자.hwpx
+                format: HWPX
+                version: 1
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: 프로젝트 또는 파일 없음
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                project:
+                  value: {code: PROJECT_NOT_FOUND, message: 프로젝트를 찾을 수 없습니다, fields: []}
+                file:
+                  value: {code: BOOK_FILE_NOT_FOUND, message: 완성된 도서 파일이 없습니다, fields: []}
+        '409':
+          description: 최종 승인 전
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: NOT_COMPLETED, message: 최종 승인이 끝나지 않은 도서입니다, fields: []}
+  /admin/users:
+    get:
+      tags: [관리자]
+      operationId: listUsersForApproval
+      summary: 사용자 목록 (승인 대기 거르기)
+      description: |
+        - 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터).
+        - 웹에 관리자 화면이 없으면 1차로는 Swagger(/api/swagger-ui.html, 운영에서도 CloudFront /api/*로 접근)에서 직접 호출 (요구사항명세서 미결 사항).
+      x-requirements: [SVR-005]
+      parameters:
+      - name: approvalStatus
+        in: query
+        schema: {type: string, enum: [PENDING, APPROVED, REJECTED], default: PENDING, x-db: users.approval_status}
+      - name: q
+        in: query
+        description: 이름, 이메일, 소속에서 부분 일치
+        schema: {type: string, maxLength: 100}
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 사용자 목록
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUserPage'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /admin/users/{userId}/approve:
+    parameters:
+    - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [관리자]
+      operationId: approveUser
+      summary: 가입 승인 (역할·소속 지정)
+      description: |
+        - 관리자만. 승인 대기(PENDING) 사용자만 (이미 처리됐으면 409 ALREADY_PROCESSED, SVR-005 이미 처리된 사용자는 변경 없음).
+        - 관리자 여럿이 동시에 승인·반려해도 하나만 반영되고 결과 메일도 한 번만 보낸다 (나머지는 409 ALREADY_PROCESSED).
+        - 역할(제작 담당자·관장·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
+      x-requirements: [SVR-005, SVR-017]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApproveUserRequest'}
+      responses:
+        '200':
+          description: 승인 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUser'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409':
+          description: 이미 처리된 사용자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: ALREADY_PROCESSED, message: 이미 승인 또는 반려된 사용자입니다, fields: []}
+  /admin/users/{userId}/reject:
+    parameters:
+    - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [관리자]
+      operationId: rejectUser
+      summary: 가입 반려
+      description: |
+        - 관리자만. 승인 대기 사용자만 (이미 처리됐으면 409). 동시에 처리해도 하나만 반영된다.
+        - 반려 사유, 처리자·시각 기록, 그 사용자의 리프레시 토큰 전부 폐기 후 결과 메일 발송.
+        - 반려된 사용자는 로그인할 수 없고, 이미 받은 액세스 토큰으로도 모든 인증 API가 403 ACCOUNT_REJECTED.
+      x-requirements: [SVR-005, SVR-017]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RejectUserRequest'}
+      responses:
+        '200':
+          description: 반려 완료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUser'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409':
+          description: 이미 처리된 사용자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: ALREADY_PROCESSED, message: 이미 승인 또는 반려된 사용자입니다, fields: []}
+  /admin/jobs:
+    get:
+      tags: [관리자]
+      operationId: listJobs
+      summary: 작업 목록 (실패 거르기, 시도 이력)
+      description: |
+        - 관리자만. 최근 등록 순. 실패 작업은 status=FAILED (SVR-020 실패 작업 확인).
+        - 작업마다 시도 이력(어느 워커가 시도했고 어떻게 끝났는지)을 함께 준다. 작업 유실 지표(3.3.3)의 근거로 쓴다.
+      x-requirements: [SVR-020, INF-004]
+      parameters:
+      - name: status
+        in: query
+        schema: {type: string, enum: [PENDING, RUNNING, DONE, FAILED, CANCELED], x-db: jobs.status}
+      - name: type
+        in: query
+        schema: {type: string, enum: [OCR, PROOFREAD, METADATA, HWP_EXPORT], x-db: jobs.type}
+      - name: projectId
+        in: query
+        schema: {type: integer, format: int64, x-db: projects.id}
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 작업 목록
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminJobPage'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /admin/jobs/{jobId}/retry:
+    parameters:
+    - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [관리자]
+      operationId: retryJob
+      summary: 실패 작업 재처리
+      description: |
+        - 관리자만. FAILED 작업만 (SVR-020 실패 작업 재처리).
+        - 대상이 아직 그 작업을 기다리는 상태여야 한다. 페이지 작업은 같은 사진이 현재 사진이고 다음 단계로 넘어가지 않았을 때, 메타데이터 작업은 프로젝트가 METADATA_RUNNING일 때. HWP 변환 실패는 제작 담당자가 변환을 다시 요청하는 방식이라 여기서 받지 않는다. 조건이 안 맞으면 409 JOB_NOT_RETRYABLE.
+        - 같은 대상에 진행 중인 작업이 있으면 409 JOB_IN_PROGRESS.
+        - PENDING으로 되돌린다. 시도 횟수(attempts)는 그대로 두고 최대 시도 횟수를 attempts + 3으로 늘린다 (시도 이력 번호가 4, 5, 6으로 이어져 job_attempts 중복이 생기지 않음).
+          available_at은 지금으로, worker_id·locked_at·heartbeat_at·finished_at은 비운다. 이전 시도 이력은 그대로 남는다.
+      x-requirements: [SVR-020]
+      responses:
+        '202':
+          description: 다시 대기열에 넣음
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminJob'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: 작업 없음
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: JOB_NOT_FOUND, message: 작업을 찾을 수 없습니다, fields: []}
+        '409':
+          description: 재처리할 수 없음
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                notRetryable:
+                  value: {code: JOB_NOT_RETRYABLE, message: 다시 처리할 수 없는 작업입니다, fields: [{field: jobId, reason: 이미 재촬영되어 다른 사진이 현재 사진입니다}]}
+                running:
+                  value: {code: JOB_IN_PROGRESS, message: 이미 진행 중인 작업이 있습니다, fields: []}
+  /admin/stats:
+    get:
+      tags: [관리자]
+      operationId: getAdminStats
+      summary: 전체 현황
+      description: |
+        - 관리자만. 사용자 승인 상태별, 프로젝트 진행 단계별, 작업 상태별 수 (3.3.2 관리자 전체 현황).
+        - 대기 작업 수(jobsByStatus.PENDING)는 운영 모니터링(INF-004)에서 보는 값과 같은 기준.
+        - 삭제된 프로젝트는 집계에서 제외한다.
+      x-requirements: ['3.3.2']
+      responses:
+        '200':
+          description: 현황
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminStats'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /health:
+    get:
+      tags: [공통]
+      operationId: healthCheck
+      summary: 서버 상태 확인
+      description: |
+        - 인증 없음. 배포 후 확인과 서버 cron 상태 확인 스크립트(1분 간격, 3회 연속 실패 시 메일)용 (INF-001 재시작 확인, INF-004 모니터링).
+        - 운영(prod)의 CloudFront Origin 헤더 검증에서 제외한다 (cron은 CloudFront를 거치지 않고 서버 안에서 직접 호출).
+        - DB 연결까지 확인해서 실패하면 503.
+      x-requirements: [INF-001, INF-004]
+      security: []
+      responses:
+        '200':
+          description: 정상
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+              example: {status: UP, db: UP, version: 0.1.0, time: '2026-10-28T10:00:00+09:00'}
+        '503':
+          description: DB 연결 실패 등
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: SERVICE_UNAVAILABLE, message: 서버가 준비되지 않았습니다, fields: []}
+security:
+- bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: {type: integer, format: int64, x-db: projects.id}
+    Page:
+      name: page
+      in: query
+      description: 0부터 시작
+      schema: {type: integer, format: int32, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      schema: {type: integer, format: int32, minimum: 1, maximum: 100, default: 20}
+    PageId:
+      name: pageId
+      in: path
+      required: true
+      schema: {type: integer, format: int64, x-db: pages.id}
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: {type: integer, format: int64, x-db: users.id}
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: {type: integer, format: int64, x-db: jobs.id}
+
+  responses:
+    InvalidInput:
+      description: 입력값 오류 (항목별 사유 포함)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: INVALID_INPUT, message: 입력값이 올바르지 않습니다, fields: [{field: email, reason: 이메일 형식이 아닙니다}]}
+    Unauthorized:
+      description: 토큰 없음·만료·위조
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            none:
+              value: {code: UNAUTHORIZED, message: 로그인이 필요합니다, fields: []}
+            expired:
+              value: {code: TOKEN_EXPIRED, message: 로그인이 만료되었습니다, fields: []}
+            invalid:
+              value: {code: TOKEN_INVALID, message: 유효하지 않은 인증 정보입니다, fields: []}
+    Forbidden:
+      description: 미승인·반려 계정 또는 권한 없음
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            notApproved:
+              value: {code: NOT_APPROVED, message: 관리자 승인 대기 중입니다, fields: []}
+            rejected:
+              value: {code: ACCOUNT_REJECTED, message: 가입이 반려된 계정입니다, fields: []}
+            forbidden:
+              value: {code: FORBIDDEN, message: 권한이 없습니다, fields: []}
+    AccountRejected:
+      description: 반려된 계정 (미승인 허용 API에서도 반려는 거부)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: ACCOUNT_REJECTED, message: 가입이 반려된 계정입니다, fields: []}
+    InvalidState:
+      description: 현재 단계에서 할 수 없는 작업
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
+    TooManyRequests:
+      description: 요청이 너무 잦음
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: TOO_MANY_REQUESTS, message: 잠시 후 다시 시도해 주세요, fields: []}
+    CodeError:
+      description: 인증 코드 불일치·만료·횟수 초과 또는 입력 오류
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            mismatch:
+              value: {code: CODE_MISMATCH, message: 인증 코드가 일치하지 않습니다, fields: [{field: code, reason: 불일치}]}
+            expired:
+              value: {code: CODE_EXPIRED, message: 인증 코드가 만료되었습니다, fields: []}
+            exceeded:
+              value: {code: CODE_ATTEMPTS_EXCEEDED, message: 인증 코드 입력 횟수를 초과했습니다. 코드를 다시 받아주세요, fields: []}
+    ProjectNotFound:
+      description: 프로젝트 없음
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: PROJECT_NOT_FOUND, message: 프로젝트를 찾을 수 없습니다, fields: []}
+    PageNotFound:
+      description: 페이지 없음
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: PAGE_NOT_FOUND, message: 페이지를 찾을 수 없습니다, fields: []}
+    UserNotFound:
+      description: 사용자 없음
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: USER_NOT_FOUND, message: 사용자를 찾을 수 없습니다, fields: []}
+    InvalidFile:
+      description: 형식·크기 오류
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            code: INVALID_FILE
+            message: 지원하지 않는 파일이거나 크기가 너무 큽니다
+            fields: [{field: image, reason: 'jpg, png만 가능 (10MB 이하)'}]
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message, fields]
+      properties:
+        code: {type: string, description: x-error-codes 목록의 값}
+        message: {type: string, description: 사용자에게 보여줄 문구}
+        fields:
+          type: array
+          description: 입력 항목별 오류. 없으면 빈 배열
+          items:
+            type: object
+            required: [field, reason]
+            properties:
+              field: {type: string}
+              reason: {type: string}
+    LoginId:
+      type: string
+      pattern: '^[a-z0-9]{4,20}$'
+      minLength: 4
+      maxLength: 20
+      description: 영문 소문자·숫자 4~20자
+      x-db: local_credentials.login_id
+      x-not-entity-id: true
+    Password:
+      type: string
+      format: password
+      minLength: 8
+      maxLength: 64
+      pattern: '^(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]{8,64}$'
+      description: 8~64자, 영문·숫자·특수문자 각 1개 이상. 공백·한글 등 ASCII 밖 문자는 불가 (BCrypt 72바이트 한계)
+    Email:
+      type: string
+      format: email
+      maxLength: 255
+      description: 저장·비교할 때 앞뒤 공백을 지우고 소문자로 바꾼다 (DB 정렬 규칙이 대소문자를 구분하지 않으므로 중복 판단을 맞춤)
+      x-db: users.email
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 50
+      x-db: users.name
+
+    SignupRequest:
+      type: object
+      required: [loginId, password, name, email, agreeTerms, agreePrivacy]
+      properties:
+        loginId: {$ref: '#/components/schemas/LoginId'}
+        password: {$ref: '#/components/schemas/Password'}
+        name: {$ref: '#/components/schemas/Name'}
+        email: {$ref: '#/components/schemas/Email'}
+        agreeTerms: {type: boolean, enum: [true], description: 서비스 이용약관 동의 (필수)}
+        agreePrivacy: {type: boolean, enum: [true], description: 개인정보 수집·이용 동의 (필수). 둘 다 true면 users.terms_agreed_at 기록}
+      example: {loginId: hong123, password: 'Passw0rd!', name: 홍길동, email: hong@example.com, agreeTerms: true, agreePrivacy: true}
+    LoginRequest:
+      type: object
+      required: [loginId, password]
+      properties:
+        loginId: {type: string, maxLength: 50, x-db: local_credentials.login_id, x-not-entity-id: true}
+        password: {type: string, format: password, maxLength: 64}
+      example: {loginId: hong123, password: 'Passw0rd!'}
+    SocialLoginRequest:
+      type: object
+      required: [idToken]
+      properties:
+        idToken: {type: string, description: 구글·애플이 앱/웹에 준 ID 토큰}
+        name: {type: string, maxLength: 50, description: 애플 첫 로그인 때 앱이 받은 이름 (선택), x-db: users.name}
+      example: {idToken: eyJhbGciOiJSUzI1NiIs...}
+    SocialLoginResponse:
+      type: object
+      required: [result, tokens, signupToken, email, name]
+      properties:
+        result: {type: string, enum: [LOGGED_IN, SIGNUP_REQUIRED]}
+        tokens:
+          anyOf:
+          - $ref: '#/components/schemas/TokenResponse'
+          - type: 'null'
+          description: result=LOGGED_IN일 때만. 아니면 null
+        signupToken: {type: [string, 'null'], description: result=SIGNUP_REQUIRED일 때만 (10분 유효). 아니면 null}
+        email: {type: [string, 'null'], maxLength: 255, description: result=SIGNUP_REQUIRED일 때 제공자가 준 이메일 (가입 화면 표시용). 아니면 null, x-db: users.email}
+        name: {type: [string, 'null'], maxLength: 50, description: result=SIGNUP_REQUIRED일 때 제공자가 준 이름 (없을 수 있음). 아니면 null, x-db: users.name}
+    SocialSignupRequest:
+      type: object
+      required: [signupToken, name, agreeTerms, agreePrivacy]
+      properties:
+        signupToken: {type: string}
+        name: {$ref: '#/components/schemas/Name'}
+        agreeTerms: {type: boolean, enum: [true]}
+        agreePrivacy: {type: boolean, enum: [true]}
+      example: {signupToken: eyJzaWdudXAi..., name: 새사용자, agreeTerms: true, agreePrivacy: true}
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: {type: string}
+      example: {refreshToken: 8f3a...e21}
+    TokenResponse:
+      type: object
+      required: [accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn, user]
+      properties:
+        accessToken: {type: string}
+        accessTokenExpiresIn: {type: integer, description: 초 단위 (1800 = 30분)}
+        refreshToken: {type: string, description: 원문은 이 응답에서만 전달. DB에는 해시만 저장}
+        refreshTokenExpiresIn: {type: integer, description: 초 단위 (1209600 = 14일)}
+        user: {$ref: '#/components/schemas/MeResponse'}
+      example:
+        accessToken: eyJhbGciOi...
+        accessTokenExpiresIn: 1800
+        refreshToken: 8f3a...e21
+        refreshTokenExpiresIn: 1209600
+        user:
+          id: 12
+          name: 홍길동
+          email: hong@example.com
+          org:
+          approvalStatus: PENDING
+          role:
+          loginId: hong123
+          socialProviders: []
+          lastLoginAt: '2026-10-06T14:30:00+09:00'
+          createdAt: '2026-10-06T14:00:00+09:00'
+
+    MeResponse:
+      type: object
+      required: [id, name, email, org, approvalStatus, role, loginId, socialProviders, lastLoginAt, createdAt]
+      properties:
+        id: {type: integer, format: int64, x-db: users.id}
+        name: {type: string, maxLength: 50, x-db: users.name}
+        email: {type: string, maxLength: 255, x-db: users.email}
+        org: {type: [string, 'null'], maxLength: 100, x-db: users.org}
+        approvalStatus: {type: string, enum: [PENDING, APPROVED, REJECTED], x-db: users.approval_status}
+        role: {type: [string, 'null'], enum: [PRODUCER, FINAL_REVIEWER, ADMIN, null], x-db: users.role}
+        loginId: {type: [string, 'null'], maxLength: 50, description: 아이디 가입자만, x-db: local_credentials.login_id, x-not-entity-id: true}
+        socialProviders:
+          type: array
+          description: 연결된 소셜 계정
+          items: {type: string, enum: [GOOGLE, APPLE], x-db: social_accounts.provider}
+        lastLoginAt: {type: [string, 'null'], format: date-time, x-db: users.last_login_at}
+        createdAt: {type: string, format: date-time, x-db: users.created_at}
+    EmailCodeRequest:
+      type: object
+      required: [email, purpose]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        purpose: {type: string, enum: [FIND_ID, RESET_PW], x-db: email_codes.purpose}
+      example: {email: hong@example.com, purpose: RESET_PW}
+    EmailCodeResponse:
+      type: object
+      required: [expiresIn]
+      properties:
+        expiresIn: {type: integer, description: 코드 유효시간 (초). 600 = 10분}
+      example: {expiresIn: 600}
+    VerifyCodeRequest:
+      type: object
+      required: [email, code]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        code: {type: string, pattern: '^[0-9]{6}$'}
+      example: {email: hong@example.com, code: '482913'}
+    FindLoginIdResponse:
+      type: object
+      required: [maskedLoginId]
+      properties:
+        maskedLoginId: {type: string, description: 앞 3자만 보이고 나머지는 * (전체 아이디는 메일로), x-not-entity-id: true}
+      example: {maskedLoginId: 'hon****'}
+    ResetPasswordRequest:
+      type: object
+      required: [email, code, newPassword]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        code: {type: string, pattern: '^[0-9]{6}$'}
+        newPassword: {$ref: '#/components/schemas/Password'}
+      example: {email: hong@example.com, code: '482913', newPassword: 'NewPassw0rd!'}
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: {type: string, format: password, maxLength: 64}
+        newPassword: {$ref: '#/components/schemas/Password'}
+      example: {currentPassword: 'Passw0rd!', newPassword: 'NewPassw0rd!'}
+    ProjectStatus:
+      type: string
+      enum: [CAPTURING, METADATA_RUNNING, METADATA_REVIEW, CONVERTING, FINAL_REVIEW, COMPLETED]
+      description: 촬영·검수 중 → 메타데이터 생성 중 → DAISY 구조 검수 → HWP 변환 중 → 관장 승인 대기 → 완료
+      x-db: projects.status
+
+    UserRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: integer, format: int64, x-db: users.id}
+        name: {type: string, maxLength: 50, x-db: users.name}
+    Progress:
+      type: object
+      required: [totalPages, verifiedPages, percent]
+      properties:
+        totalPages: {type: integer, description: 전체 페이지 수}
+        verifiedPages: {type: integer, description: O 판정(VERIFIED)된 페이지 수}
+        percent: {type: integer, minimum: 0, maximum: 100, description: 소수점 버림. 페이지가 없으면 0}
+    ProjectSummary:
+      type: object
+      required: [id, name, bookTitle, author, publisher, coverUrl, status, progress, owner, createdAt, updatedAt]
+      properties:
+        id: {type: integer, format: int64, x-db: projects.id}
+        name: {type: string, maxLength: 100, x-db: projects.name}
+        bookTitle: {type: string, maxLength: 255, x-db: projects.book_title}
+        author: {type: [string, 'null'], maxLength: 255, x-db: projects.author}
+        publisher: {type: [string, 'null'], maxLength: 255, x-db: projects.publisher}
+        coverUrl: {type: [string, 'null'], format: uri, description: 표지 presigned URL (5분 유효). 표지가 없으면 null}
+        status: {$ref: '#/components/schemas/ProjectStatus'}
+        progress: {$ref: '#/components/schemas/Progress'}
+        owner: {$ref: '#/components/schemas/UserRef'}
+        createdAt: {type: string, format: date-time, x-db: projects.created_at}
+        updatedAt: {type: string, format: date-time, x-db: projects.updated_at}
+    ProjectPage:
+      type: object
+      required: [items, page, size, totalCount]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectSummary'}
+        page: {type: integer}
+        size: {type: integer}
+        totalCount: {type: integer, format: int64}
+      example:
+        items:
+        - id: 3
+          name: 어린왕자 1차
+          bookTitle: 어린 왕자
+          author: 앙투안 드 생텍쥐페리
+          publisher: 열린책들
+          coverUrl:
+          status: CAPTURING
+          progress: {totalPages: 120, verifiedPages: 45, percent: 37}
+          owner: {id: 7, name: 김동우}
+          createdAt: '2026-10-01T10:00:00+09:00'
+          updatedAt: '2026-10-06T14:30:00+09:00'
+        page: 0
+        size: 20
+        totalCount: 1
+
+    ProjectJob:
+      type: object
+      description: 진행 중이거나 마지막으로 실패한 책 단위 작업
+      required: [type, status, lastError]
+      properties:
+        type: {type: string, enum: [METADATA, HWP_EXPORT], x-db: jobs.type, x-db-enum-subset: true}
+        status: {type: string, enum: [PENDING, RUNNING, FAILED], x-db: jobs.status, x-db-enum-subset: true}
+        lastError: {type: [string, 'null'], description: 실패했을 때 사유 (FAILED일 때만), x-db: jobs.last_error}
+    ProjectDetail:
+      allOf:
+      - $ref: '#/components/schemas/ProjectSummary'
+      - type: object
+        required: [isbn, pageCounts, currentJob, latestMetadataVersion, latestBookFile, finalApprovedBy, finalApprovedAt]
+        properties:
+          isbn: {type: [string, 'null'], maxLength: 20, x-db: projects.isbn}
+          pageCounts:
+            type: object
+            description: 페이지 상태별 개수 (검수 화면 진입 판단용)
+            x-db-keys: pages.status
+            required: [UPLOADED, OCR_DONE, PROOF_DONE, VERIFIED, RETAKE_REQUESTED, CORRECTION_PENDING]
+            properties:
+              UPLOADED: {type: integer}
+              OCR_DONE: {type: integer}
+              PROOF_DONE: {type: integer}
+              VERIFIED: {type: integer}
+              RETAKE_REQUESTED: {type: integer}
+              CORRECTION_PENDING: {type: integer}
+          currentJob:
+            anyOf:
+            - {$ref: '#/components/schemas/ProjectJob'}
+            - type: 'null'
+          latestMetadataVersion: {type: [integer, 'null'], description: 메타데이터가 아직 없으면 null, x-db: metadata_versions.version}
+          latestBookFile:
+            type: [object, 'null']
+            description: 완성 파일이 아직 없으면 null
+            properties:
+              version: {type: integer, x-db: book_files.version}
+              format: {type: string, enum: [HWP, HWPX], x-db: book_files.format}
+              createdAt: {type: string, format: date-time, x-db: book_files.created_at}
+            required: [version, format, createdAt]
+          finalApprovedBy:
+            anyOf:
+            - {$ref: '#/components/schemas/UserRef'}
+            - type: 'null'
+          finalApprovedAt: {type: [string, 'null'], format: date-time, x-db: projects.final_approved_at}
+      example:
+        id: 3
+        name: 어린왕자 1차
+        bookTitle: 어린 왕자
+        author: 앙투안 드 생텍쥐페리
+        publisher: 열린책들
+        isbn: '9788932917245'
+        coverUrl:
+        status: CAPTURING
+        progress: {totalPages: 120, verifiedPages: 45, percent: 37}
+        owner: {id: 7, name: 김동우}
+        pageCounts: {UPLOADED: 2, OCR_DONE: 1, PROOF_DONE: 66, VERIFIED: 45, RETAKE_REQUESTED: 4, CORRECTION_PENDING: 2}
+        currentJob:
+        latestMetadataVersion:
+        latestBookFile:
+        finalApprovedBy:
+        finalApprovedAt:
+        createdAt: '2026-10-01T10:00:00+09:00'
+        updatedAt: '2026-10-06T14:30:00+09:00'
+
+    ProjectCreateRequest:
+      type: object
+      required: [name, bookTitle]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100, x-db: projects.name}
+        bookTitle: {type: string, minLength: 1, maxLength: 255, x-db: projects.book_title}
+        author: {type: string, maxLength: 255, x-db: projects.author}
+        publisher: {type: string, maxLength: 255, x-db: projects.publisher}
+        isbn: {type: string, pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 20, description: 'ISBN-10 또는 13, 하이픈 없이', x-db: projects.isbn}
+      example: {name: 어린왕자 1차, bookTitle: 어린 왕자, author: 앙투안 드 생텍쥐페리, publisher: 열린책들, isbn: '9788932917245'}
+    ProjectUpdateRequest:
+      type: object
+      description: 보낸 필드만 변경. name, bookTitle은 null 불가. 정의되지 않은 필드(status 등)를 보내면 400
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100, x-db: projects.name}
+        bookTitle: {type: string, minLength: 1, maxLength: 255, x-db: projects.book_title}
+        author: {type: [string, 'null'], maxLength: 255, x-db: projects.author}
+        publisher: {type: [string, 'null'], maxLength: 255, x-db: projects.publisher}
+        isbn: {type: [string, 'null'], pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 20, x-db: projects.isbn}
+      example: {author: 생텍쥐페리, isbn: null}
+      additionalProperties: false
+    CoverResponse:
+      type: object
+      required: [coverUrl]
+      properties:
+        coverUrl: {type: string, format: uri, description: 새 표지 presigned URL (5분 유효)}
+      example: {coverUrl: 'https://days-eye.s3.ap-northeast-2.amazonaws.com/projects/3/cover.jpg?X-Amz-Expires=300'}
+    PageStatus:
+      type: string
+      enum: [UPLOADED, OCR_DONE, PROOF_DONE, VERIFIED, RETAKE_REQUESTED, CORRECTION_PENDING]
+      description: 업로드됨 → OCR 완료 → 교열 완료(검수 대기) → 검증 완료. 사진 문제는 재촬영 요청, 글자 문제는 정정 대기
+      x-db: pages.status
+
+    PageJob:
+      type: object
+      description: 이 페이지의 OCR·교열 작업 중 진행 중이거나 마지막으로 실패한 것. 없으면 null
+      properties:
+        type: {type: string, enum: [OCR, PROOFREAD], x-db: jobs.type, x-db-enum-subset: true}
+        status: {type: string, enum: [PENDING, RUNNING, FAILED], x-db: jobs.status, x-db-enum-subset: true}
+        lastError: {type: [string, 'null'], description: FAILED일 때 사유, x-db: jobs.last_error}
+      required: [type, status, lastError]
+    PageSummary:
+      type: object
+      properties:
+        id: {type: integer, format: int64, x-db: pages.id}
+        seq: {type: integer, format: int32, minimum: 1, description: 촬영 순번, x-db: pages.seq}
+        status: {$ref: '#/components/schemas/PageStatus'}
+        reviewResult: {type: [string, 'null'], enum: [O, X_PHOTO, X_TEXT, null], description: 최신 판정. 판정 전이면 null, x-db: pages.review_result}
+        detectedPageNo: {type: [string, 'null'], maxLength: 20, description: OCR이 찾은 쪽번호. 인쇄 번호가 없으면 null, x-db: pages.detected_page_no}
+        proofSkipped: {type: boolean, description: 교열이 반복 실패해 OCR 결과를 그대로 넘겼는지 (AI-005), x-db: pages.proof_skipped}
+        imageVersion: {type: integer, format: int32, description: 현재 사진 버전 (재촬영마다 +1), x-db: page_images.version}
+        captureMode: {type: string, enum: [SINGLE, DOUBLE], x-db: page_images.capture_mode}
+        thumbUrl: {type: string, format: uri, description: 썸네일 presigned URL (5분 유효)}
+        processing:
+          anyOf: [$ref: '#/components/schemas/PageJob', type: 'null']
+        updatedAt: {type: string, format: date-time, x-db: pages.updated_at}
+      required: [id, seq, status, reviewResult, detectedPageNo, proofSkipped, imageVersion, captureMode, thumbUrl, processing, updatedAt]
+    PageList:
+      type: object
+      description: 책 한 권의 페이지 목록. 페이징 없이 순번 순으로 전부 반환
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PageSummary'}
+        progress: {$ref: '#/components/schemas/Progress'}
+        serverTime: {type: string, format: date-time, description: 응답 시각. 다음 폴링 때 updatedSince로 그대로 보내면 변경분만 받음}
+      example:
+        items:
+        - id: 35
+          seq: 15
+          status: PROOF_DONE
+          reviewResult:
+          detectedPageNo: '27'
+          proofSkipped: false
+          imageVersion: 2
+          captureMode: SINGLE
+          thumbUrl: 'https://days-eye.s3.ap-northeast-2.amazonaws.com/projects/3/pages/35/img/v2/thumb.jpg?X-Amz-Expires=300'
+          processing:
+          updatedAt: '2026-10-06T14:30:00+09:00'
+        progress: {totalPages: 120, verifiedPages: 45, percent: 37}
+        serverTime: '2026-10-06T14:30:02+09:00'
+
+      required: [items, progress, serverTime]
+    PageUploadForm:
+      type: object
+      required: [seq, captureMode, image]
+      properties:
+        seq: {type: integer, format: int32, minimum: 1, description: 촬영 순번. 프로젝트 안에서 중복 불가}
+        captureMode: {type: string, enum: [SINGLE, DOUBLE], description: 'DOUBLE이면 앱이 2쪽 사진을 잘라 순번을 이어서 두 번 보냄', x-db: page_images.capture_mode}
+        image: {type: string, format: binary, description: 'jpg 또는 png, 10MB 이하'}
+    PageImageForm:
+      type: object
+      required: [captureMode, image]
+      properties:
+        captureMode: {type: string, enum: [SINGLE, DOUBLE], x-db: page_images.capture_mode}
+        image: {type: string, format: binary, description: 'jpg 또는 png, 10MB 이하'}
+    SeqConflictResponse:
+      description: 409 SEQ_DUPLICATE 전용. 이미 등록된 페이지 정보를 latest에 담아, 앱이 재전송한 사진이 이미 저장됐는지 판단할 수 있게 함
+      allOf:
+      - $ref: '#/components/schemas/ErrorResponse'
+      - type: object
+        required: [latest]
+        properties:
+          latest:
+            type: object
+            required: [pageId, seq, imageVersion, uploadedAt]
+            properties:
+              pageId: {type: integer, format: int64, x-db: pages.id}
+              seq: {type: integer, format: int32, x-db: pages.seq}
+              imageVersion: {type: integer, format: int32, x-db: page_images.version}
+              uploadedAt: {type: string, format: date-time, x-db: page_images.created_at}
+
+    TextVersion:
+      type: object
+      properties:
+        version: {type: integer, format: int32, x-db: page_texts.version}
+        kind: {type: string, enum: [OCR, PROOF, HUMAN], description: 'OCR 결과, 교열 결과, 사람이 고친 것', x-db: page_texts.kind}
+        content: {type: string, description: 본문 (md)}
+        confidence: {type: [number, 'null'], format: double, minimum: 0, maximum: 1, description: OCR·교열 신뢰도. 사람이 고친 것은 null, x-db: page_texts.confidence}
+        imageVersion: {type: integer, format: int32, description: 어느 사진 버전에서 나온 텍스트인지, x-db: page_images.version}
+        createdBy:
+          anyOf: [$ref: '#/components/schemas/UserRef', type: 'null']
+          description: 사람이 고친 것만. 그 외 null
+        createdAt: {type: string, format: date-time, x-db: page_texts.created_at}
+      required: [version, kind, content, confidence, imageVersion, createdBy, createdAt]
+    PageImage:
+      type: object
+      properties:
+        version: {type: integer, format: int32, x-db: page_images.version}
+        url: {type: string, format: uri, description: 원본 presigned URL (5분 유효)}
+        thumbUrl: {type: string, format: uri, description: 썸네일 presigned URL (5분 유효)}
+        captureMode: {type: string, enum: [SINGLE, DOUBLE], x-db: page_images.capture_mode}
+        uploadedBy: {$ref: '#/components/schemas/UserRef'}
+        uploadedAt: {type: string, format: date-time, x-db: page_images.created_at}
+      required: [version, url, thumbUrl, captureMode, uploadedBy, uploadedAt]
+    PageDetail:
+      type: object
+      properties:
+        id: {type: integer, format: int64, x-db: pages.id}
+        projectId: {type: integer, format: int64, x-db: pages.project_id}
+        seq: {type: integer, format: int32, x-db: pages.seq}
+        status: {$ref: '#/components/schemas/PageStatus'}
+        reviewResult: {type: [string, 'null'], enum: [O, X_PHOTO, X_TEXT, null], x-db: pages.review_result}
+        reviewedBy:
+          anyOf: [$ref: '#/components/schemas/UserRef', type: 'null']
+        reviewedAt: {type: [string, 'null'], format: date-time, x-db: pages.reviewed_at}
+        detectedPageNo: {type: [string, 'null'], maxLength: 20, x-db: pages.detected_page_no}
+        proofSkipped: {type: boolean, x-db: pages.proof_skipped}
+        image: {$ref: '#/components/schemas/PageImage'}
+        ocrText:
+          anyOf: [$ref: '#/components/schemas/TextVersion', type: 'null']
+          description: 현재 사진의 OCR 결과. 아직 없으면 null (processing으로 상태 확인)
+        proofText:
+          anyOf: [$ref: '#/components/schemas/TextVersion', type: 'null']
+          description: 현재 사진의 교열 결과. 아직 없거나 교열을 건너뛰었으면 null
+        latestText:
+          anyOf: [$ref: '#/components/schemas/TextVersion', type: 'null']
+          description: 현재 사진 기준 최신 버전 (사람이 고친 것 포함). 정정할 때 이 version을 baseVersion으로 보냄
+        processing:
+          anyOf: [$ref: '#/components/schemas/PageJob', type: 'null']
+        prevPageId: {type: [integer, 'null'], format: int64, description: 순번상 앞 페이지 (검수 화면 이동용)}
+        nextPageId: {type: [integer, 'null'], format: int64, description: 순번상 다음 페이지}
+        updatedAt: {type: string, format: date-time, x-db: pages.updated_at}
+      required: [id, projectId, seq, status, reviewResult, reviewedBy, reviewedAt, detectedPageNo, proofSkipped, image, ocrText, proofText, latestText, processing, prevPageId, nextPageId, updatedAt]
+    ReviewRequest:
+      type: object
+      required: [result]
+      additionalProperties: false
+      properties:
+        result: {type: string, enum: [O, X_PHOTO, X_TEXT], description: 'O 검증 완료, X_PHOTO 사진 문제(재촬영 요청), X_TEXT 글자 문제(정정 대기)', x-db: pages.review_result}
+      example: {result: X_TEXT}
+    ReviewResponse:
+      type: object
+      properties:
+        page: {$ref: '#/components/schemas/PageSummary'}
+        progress: {$ref: '#/components/schemas/Progress'}
+      required: [page, progress]
+    TextCorrectionRequest:
+      type: object
+      required: [baseVersion, content]
+      additionalProperties: false
+      properties:
+        baseVersion: {type: integer, format: int32, minimum: 1, description: 수정을 시작할 때 본 latestText.version}
+        content: {type: string, minLength: 1, maxLength: 50000, description: 고친 본문 (md)}
+      example: {baseVersion: 2, content: '첫째 줄 본문\n둘째 줄 본문'}
+    TextCorrectionResponse:
+      type: object
+      properties:
+        text: {$ref: '#/components/schemas/TextVersion'}
+        pageStatus: {$ref: '#/components/schemas/PageStatus'}
+      required: [text, pageStatus]
+    TextConflictResponse:
+      description: 409 VERSION_CONFLICT 전용. 최신 텍스트를 latest에 담음
+      allOf:
+      - $ref: '#/components/schemas/ErrorResponse'
+      - type: object
+        required: [latest]
+        properties:
+          latest: {$ref: '#/components/schemas/TextVersion'}
+
+    TextVersionList:
+      type: object
+      properties:
+        items:
+          type: array
+          description: 최신 버전부터
+          items: {$ref: '#/components/schemas/TextVersion'}
+      required: [items]
+    VerificationBlockedResponse:
+      description: 409 PAGES_NOT_VERIFIED 전용. 검증 완료를 막는 페이지 목록 (SVR-013 '미검증 페이지 목록 안내')
+      allOf:
+      - $ref: '#/components/schemas/ErrorResponse'
+      - type: object
+        required: [blocking]
+        properties:
+          blocking:
+            type: object
+            required: [notVerified, retakeRequested, missingSeqs, noPages]
+            properties:
+              notVerified:
+                type: array
+                description: 아직 O 판정이 안 된 페이지 (재촬영 요청 제외)
+                items: {$ref: '#/components/schemas/PageRef'}
+              retakeRequested:
+                type: array
+                description: 재촬영 대기 페이지
+                items: {$ref: '#/components/schemas/PageRef'}
+              missingSeqs:
+                type: array
+                description: '1부터 마지막 순번 사이에 비어 있는 순번 (촬영 누락)'
+                items: {type: integer, format: int32}
+              noPages: {type: boolean, description: 페이지가 하나도 없음}
+
+    PageRef:
+      type: object
+      required: [pageId, seq, status]
+      properties:
+        pageId: {type: integer, format: int64, x-db: pages.id}
+        seq: {type: integer, format: int32, x-db: pages.seq}
+        status: {$ref: '#/components/schemas/PageStatus'}
+    JobAccepted:
+      type: object
+      description: 책 단위 작업을 등록했다는 응답 (202)
+      properties:
+        projectStatus: {$ref: '#/components/schemas/ProjectStatus'}
+        job: {$ref: '#/components/schemas/ProjectJob'}
+      required: [projectStatus, job]
+    MetadataBlock:
+      type: object
+      description: |
+        DAISY 구조의 한 블록. 블록 종류와 필드는 AI 담당(Rule-based)과 최종 확정 예정 (초안).
+        page_mark 쪽 표시, heading 목차 제목, paragraph 본문, section 특수 구역(표지·판권지·차례 등), illustration_omitted 삽화 생략.
+        종류에 해당하지 않는 필드는 null (공통 규칙 8). 받은 문서를 고쳐서 그대로 다시 보내면 된다.
+      properties:
+        id: {type: string, maxLength: 40, description: 블록 고유 id (버전이 바뀌어도 유지), x-not-entity-id: true}
+        type: {type: string, enum: [section, page_mark, heading, paragraph, illustration_omitted]}
+        level: {type: [integer, 'null'], format: int32, minimum: 1, maximum: 3, description: heading일 때 목차 단계 (1~3)}
+        text: {type: [string, 'null'], description: heading·paragraph의 글}
+        pageNo: {type: [string, 'null'], maxLength: 20, description: page_mark일 때 쪽 번호}
+        blank: {type: boolean, description: page_mark일 때 빈 면 여부. 그 외 false}
+        value: {type: [string, 'null'], description: section일 때 구역 이름}
+        needsCheck: {type: boolean, description: 규칙이 확신하지 못해 검수자 확인이 필요한 블록 (AI-007~009)}
+        editedByHuman: {type: boolean, description: 검수자가 고친 블록. 규칙을 다시 돌려도 덮어쓰지 않음 (6.5). 서버가 기록하며 요청에 보낸 값은 무시}
+      required: [id, type, level, text, pageNo, blank, value, needsCheck, editedByHuman]
+    Biblio:
+      type: object
+      description: 서지·제작 정보 (AI-008)
+      properties:
+        title: {type: [string, 'null']}
+        author: {type: [string, 'null']}
+        publisher: {type: [string, 'null']}
+        publishedDate: {type: [string, 'null'], format: date, description: 판권지의 마지막 판 1쇄 날짜}
+        producedYear: {type: [integer, 'null'], format: int32}
+        producer: {type: [string, 'null'], description: 제작 기관}
+        needsCheck:
+          type: array
+          description: 찾지 못해 확인이 필요한 항목 이름
+          items: {type: string}
+      required:
+      - title
+      - author
+      - publisher
+      - publishedDate
+      - producedYear
+      - producer
+      - needsCheck
+    MetadataDocument:
+      type: object
+      required: [biblio, blocks]
+      properties:
+        biblio: {$ref: '#/components/schemas/Biblio'}
+        blocks:
+          type: array
+          items: {$ref: '#/components/schemas/MetadataBlock'}
+    MetadataResponse:
+      type: object
+      description: 메타데이터가 아직 없으면 status로 처리 상태를 알림 (SVR-014 '미생성 시 처리 상태 안내')
+      properties:
+        status: {type: string, enum: [NOT_STARTED, PROCESSING, FAILED, READY], description: 'NOT_STARTED 검증 완료 전, PROCESSING 생성 중, FAILED 생성 실패, READY 조회 가능'}
+        version: {type: [integer, 'null'], format: int32, x-db: metadata_versions.version}
+        source: {type: [string, 'null'], enum: [RULE, HUMAN, null], description: 'RULE 자동 생성, HUMAN 검수자 수정본', x-db: metadata_versions.source}
+        createdBy:
+          anyOf: [$ref: '#/components/schemas/UserRef', type: 'null']
+        createdAt: {type: [string, 'null'], format: date-time, x-db: metadata_versions.created_at}
+        document:
+          anyOf: [$ref: '#/components/schemas/MetadataDocument', type: 'null']
+        needsCheckCount: {type: integer, format: int32, description: 확인 필요 블록·항목 수 (화면 안내용)}
+        job:
+          anyOf: [$ref: '#/components/schemas/ProjectJob', type: 'null']
+          description: PROCESSING·FAILED일 때 작업 정보
+
+      required: [status, version, source, createdBy, createdAt, document, needsCheckCount, job]
+    MetadataUpdateRequest:
+      type: object
+      required: [baseVersion, document]
+      additionalProperties: false
+      properties:
+        baseVersion: {type: integer, format: int32, minimum: 1, description: 수정을 시작할 때 본 version}
+        document: {$ref: '#/components/schemas/MetadataDocument'}
+    MetadataConflictResponse:
+      description: 409 VERSION_CONFLICT 전용. 최신 버전 정보를 latest에 담음
+      allOf:
+      - $ref: '#/components/schemas/ErrorResponse'
+      - type: object
+        required: [latest]
+        properties:
+          latest:
+            type: object
+            required: [version, source, createdAt]
+            properties:
+              version: {type: integer, format: int32, x-db: metadata_versions.version}
+              source: {type: string, enum: [RULE, HUMAN], x-db: metadata_versions.source}
+              createdAt: {type: string, format: date-time, x-db: metadata_versions.created_at}
+
+    ApproveBookRequest:
+      type: object
+      required: [bookFileVersion]
+      additionalProperties: false
+      properties:
+        bookFileVersion: {type: integer, format: int32, minimum: 1, description: '관장이 미리보기로 확인한 완성 파일 버전. 그 사이 새 파일이 생겼으면 409', x-db: book_files.version}
+    ReturnRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500, description: 고쳐야 할 내용. 제작 담당자에게 메일로 전달 (DB에는 저장하지 않음)}
+    ExportResponse:
+      type: object
+      properties:
+        downloadUrl: {type: string, format: uri, description: 다운로드 presigned URL (5분 유효)}
+        expiresAt: {type: string, format: date-time}
+        fileName: {type: string, description: '예: 어린 왕자.hwpx'}
+        format: {type: string, enum: [HWP, HWPX], x-db: book_files.format}
+        version: {type: integer, format: int32, x-db: book_files.version}
+      required: [downloadUrl, expiresAt, fileName, format, version]
+    AdminUser:
+      type: object
+      properties:
+        id: {type: integer, format: int64, x-db: users.id}
+        name: {type: string, maxLength: 50, x-db: users.name}
+        email: {type: string, maxLength: 255, x-db: users.email}
+        org: {type: [string, 'null'], maxLength: 100, x-db: users.org}
+        approvalStatus: {type: string, enum: [PENDING, APPROVED, REJECTED], x-db: users.approval_status}
+        role: {type: [string, 'null'], enum: [PRODUCER, FINAL_REVIEWER, ADMIN, null], x-db: users.role}
+        loginId: {type: [string, 'null'], maxLength: 50, x-db: local_credentials.login_id, x-not-entity-id: true}
+        socialProviders:
+          type: array
+          items: {type: string, enum: [GOOGLE, APPLE], x-db: social_accounts.provider}
+        processedBy:
+          anyOf: [$ref: '#/components/schemas/UserRef', type: 'null']
+        processedAt: {type: [string, 'null'], format: date-time, x-db: users.processed_at}
+        rejectReason: {type: [string, 'null'], maxLength: 255, x-db: users.reject_reason}
+        createdAt: {type: string, format: date-time, x-db: users.created_at}
+      required: [id, name, email, org, approvalStatus, role, loginId, socialProviders, processedBy, processedAt, rejectReason, createdAt]
+    AdminUserPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AdminUser'}
+        page: {type: integer, format: int32}
+        size: {type: integer, format: int32}
+        totalCount: {type: integer, format: int64}
+      required: [items, page, size, totalCount]
+    ApproveUserRequest:
+      type: object
+      required: [role, org]
+      additionalProperties: false
+      properties:
+        role: {type: string, enum: [PRODUCER, FINAL_REVIEWER, ADMIN], x-db: users.role}
+        org: {type: string, minLength: 1, maxLength: 100, description: 소속 기관 (SVR-005), x-db: users.org}
+      example: {role: PRODUCER, org: 강서점자도서관}
+    RejectUserRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 255, x-db: users.reject_reason}
+      example: {reason: 소속 기관을 확인할 수 없습니다}
+    JobAttempt:
+      type: object
+      properties:
+        attemptNo: {type: integer, format: int32, x-db: job_attempts.attempt_no}
+        workerId: {type: string, maxLength: 100, x-db: job_attempts.worker_id, x-not-entity-id: true}
+        result: {type: [string, 'null'], enum: [SUCCESS, FAILED, TIMEOUT, CANCELED, null], description: 진행 중이면 null, x-db: job_attempts.result}
+        errorMessage: {type: [string, 'null'], x-db: job_attempts.error_message}
+        startedAt: {type: string, format: date-time, x-db: job_attempts.started_at}
+        finishedAt: {type: [string, 'null'], format: date-time, x-db: job_attempts.finished_at}
+      required: [attemptNo, workerId, result, errorMessage, startedAt, finishedAt]
+    AdminJob:
+      type: object
+      properties:
+        id: {type: integer, format: int64, x-db: jobs.id}
+        type: {type: string, enum: [OCR, PROOFREAD, METADATA, HWP_EXPORT], x-db: jobs.type}
+        status: {type: string, enum: [PENDING, RUNNING, DONE, FAILED, CANCELED], x-db: jobs.status}
+        projectId: {type: integer, format: int64, x-db: jobs.project_id}
+        projectName: {type: string, maxLength: 100, x-db: projects.name}
+        pageId: {type: [integer, 'null'], format: int64, x-db: jobs.page_id}
+        pageSeq: {type: [integer, 'null'], format: int32, x-db: pages.seq}
+        attempts: {type: integer, format: int32, x-db: jobs.attempts}
+        maxAttempts: {type: integer, format: int32, x-db: jobs.max_attempts}
+        lastError: {type: [string, 'null'], x-db: jobs.last_error}
+        history:
+          type: array
+          description: 시도 이력 (작업 유실 검증 근거)
+          items: {$ref: '#/components/schemas/JobAttempt'}
+        createdAt: {type: string, format: date-time, x-db: jobs.created_at}
+        startedAt: {type: [string, 'null'], format: date-time, x-db: jobs.started_at}
+        finishedAt: {type: [string, 'null'], format: date-time, x-db: jobs.finished_at}
+      required: [id, type, status, projectId, projectName, pageId, pageSeq, attempts, maxAttempts, lastError, history, createdAt, startedAt, finishedAt]
+    AdminJobPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AdminJob'}
+        page: {type: integer, format: int32}
+        size: {type: integer, format: int32}
+        totalCount: {type: integer, format: int64}
+      required: [items, page, size, totalCount]
+    AdminStats:
+      type: object
+      properties:
+        users:
+          type: object
+          properties:
+            pending: {type: integer, format: int64}
+            approved: {type: integer, format: int64}
+            rejected: {type: integer, format: int64}
+          required: [pending, approved, rejected]
+        projectsByStatus:
+          type: object
+          description: 진행 단계별 프로젝트 수
+          x-db-keys: projects.status
+          properties:
+            CAPTURING: {type: integer, format: int64}
+            METADATA_RUNNING: {type: integer, format: int64}
+            METADATA_REVIEW: {type: integer, format: int64}
+            CONVERTING: {type: integer, format: int64}
+            FINAL_REVIEW: {type: integer, format: int64}
+            COMPLETED: {type: integer, format: int64}
+          required: [CAPTURING, METADATA_RUNNING, METADATA_REVIEW, CONVERTING, FINAL_REVIEW, COMPLETED]
+        jobsByStatus:
+          type: object
+          description: 상태별 작업 수 (INF-004 대기 작업 수 알림 기준과 같은 값)
+          x-db-keys: jobs.status
+          properties:
+            PENDING: {type: integer, format: int64}
+            RUNNING: {type: integer, format: int64}
+            DONE: {type: integer, format: int64}
+            FAILED: {type: integer, format: int64}
+            CANCELED: {type: integer, format: int64}
+          required: [PENDING, RUNNING, DONE, FAILED, CANCELED]
+        totalPages: {type: integer, format: int64}
+        generatedAt: {type: string, format: date-time}
+      required: [users, projectsByStatus, jobsByStatus, totalPages, generatedAt]
+    HealthResponse:
+      type: object
+      required: [status, db, version, time]
+      properties:
+        status: {type: string, enum: [UP, DOWN]}
+        db: {type: string, enum: [UP, DOWN]}
+        version: {type: string, description: 서버 빌드 버전}
+        time: {type: string, format: date-time}

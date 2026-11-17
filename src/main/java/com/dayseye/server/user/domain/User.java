@@ -1,0 +1,93 @@
+package com.dayseye.server.user.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+/**
+ * users 테이블 (사람 자체의 정보). 로그인 수단은 local_credentials, social_accounts에 따로 있다.
+ * - enum은 DB에서 VARCHAR(30)이므로 @JdbcTypeCode(VARCHAR) (Hibernate 6.2+는 MySQL에서 네이티브 ENUM을 기대함)
+ * - 시각은 UTC LocalDateTime. created_at은 가입 응답에 바로 내보내려고 서버 시각으로 넣고, updated_at은 DB가 채운다
+ * - 승인·반려(processed_*)는 6단계 관리자 API에서 추가한다
+ */
+@Entity
+@Table(name = "users")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class User {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 50)
+    private String name;
+
+    @Column(nullable = false, length = 255)
+    private String email;
+
+    @Column(length = 100)
+    private String org;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "approval_status", nullable = false, length = 30)
+    private ApprovalStatus approvalStatus;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 30)
+    private UserRole role;
+
+    @Column(name = "processed_by")
+    private Long processedBy;
+
+    @Column(name = "processed_at")
+    private LocalDateTime processedAt;
+
+    @Column(name = "reject_reason", length = 255)
+    private String rejectReason;
+
+    @Column(name = "terms_agreed_at", nullable = false)
+    private LocalDateTime termsAgreedAt;
+
+    @Column(name = "last_login_at")
+    private LocalDateTime lastLoginAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    private LocalDateTime updatedAt;
+
+    /** 아이디 가입: 승인 대기(PENDING), 역할 없음. 약관 두 개에 모두 동의했을 때만 부른다 */
+    public static User signUp(String name, String normalizedEmail, LocalDateTime nowUtc) {
+        User user = new User();
+        user.name = name;
+        user.email = normalizedEmail;
+        user.approvalStatus = ApprovalStatus.PENDING;
+        user.termsAgreedAt = nowUtc;
+        user.createdAt = nowUtc;
+        return user;
+    }
+
+    public boolean isRejected() {
+        return approvalStatus == ApprovalStatus.REJECTED;
+    }
+
+    /** 로그인 성공 시각 (로그인 방식과 관계없이 기록) */
+    public void recordLogin(LocalDateTime nowUtc) {
+        lastLoginAt = nowUtc;
+    }
+}
