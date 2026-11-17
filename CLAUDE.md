@@ -11,6 +11,7 @@
 | `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (자동 생성) | 공통 규칙·오류 코드 목록·API별 Memo를 빠르게 볼 때 |
 | `docs/erd/days_eye_erd.dbml` | ERD (15개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
 | `docs/infra/인프라_변경_정리.md` | 운영 환경 (EC2 docker compose, RDS, S3, CloudFront) | 설정 파일·compose 작성 시 참고 |
+| `docs/infra/배포_가이드.md`, `deploy/` | AWS 콘솔에서 만드는 순서·설정값, EC2 설치·배포·되돌리기·상태 확인 스크립트 | 운영 설정(.env 이름, CloudFront 헤더 등)을 바꾸면 가이드도 같이 고친다 |
 | `docs/review/` | 명세 검수 보고서와 처리 현황 | 5단계 이후에 정할 항목. 해당 단계 시작 전에 다시 본다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
@@ -118,7 +119,7 @@ com.dayseye.server
 - 모르는 필드 거부(400 `INVALID_INPUT`)는 명세에 `additionalProperties: false`인 요청만. PATCH는 "안 보냄"과 "null"을 구분
 - 정의되지 않은 경로·메서드(405 포함)는 404 `NOT_FOUND`
 - `currentJob`: 가장 최근 책 단위 작업이 PENDING·RUNNING·FAILED면 보여 주고 DONE이면 null
-- CORS는 local 프로필에서만 연다 (운영은 CloudFront로 같은 주소)
+- CORS는 local 프로필에서만 연다 (운영은 CloudFront로 같은 주소). 허용 주소는 `app.cors.allowed-origins` (기본 localhost:5173, 3000)
 - 첫 관리자 계정의 아이디·이메일·비밀번호 해시는 모두 환경변수
 - 소셜 로그인(`socialLogin`, `socialSignup`)은 1차 구현에서 보류. `social_accounts` 테이블은 만들고, `NO_LOCAL_ACCOUNT` 검사는 미리 넣는다
 - 잠금 순서: 프로젝트 아래(페이지·작업·메타데이터 등)를 바꾸는 모든 API는 먼저 `SELECT … FROM projects WHERE id=? AND deleted_at IS NULL FOR UPDATE`. 잠금 순서는 projects → pages → jobs로 고정 (FOR SHARE로 시작하지 않는다)

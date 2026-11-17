@@ -55,13 +55,16 @@ curl http://localhost:8080/api/v1/health
 
 ## 운영 배포 (EC2)
 
+처음 만들 때는 **[docs/infra/배포_가이드.md](docs/infra/배포_가이드.md)** 를 순서대로 따라 한다 (S3 → 보안 그룹 → RDS → EC2 → `.env` → 배포 → CloudFront → cron).
+그 뒤 업데이트는 `develop` → `main` 머지 후 EC2에서:
+
 ```
-cp .env.example .env        # 값 채우기 (BCrypt 해시처럼 $가 든 값은 작은따옴표로 감싸기)
-chmod 600 .env
-docker compose -f docker-compose.prod.yml up -d --build
-curl http://localhost/api/v1/health
+cd ~/days-eye-server
+./deploy/deploy.sh            # main 최신으로 배포 (/health 확인까지)
+./deploy/deploy.sh <커밋>      # 되돌리기
 ```
 
+- `deploy/`: `ec2-setup.sh`(처음 설치), `deploy.sh`(배포·되돌리기), `health-check.sh`(cron, 3회 연속 실패 시 메일), CloudFront 함수, IAM 정책 견본
 - DB는 RDS, 파일은 S3(EC2 IAM Role). 워커는 이미지가 준비되면 `--profile workers`를 붙여 함께 띄웁니다
 - GitHub Actions(`.github/workflows/ci.yml`)가 develop·main으로 가는 PR과 develop push에서 테스트와 명세 검사를 돌립니다
 
