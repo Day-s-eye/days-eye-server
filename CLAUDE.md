@@ -135,7 +135,7 @@ com.dayseye.server
 - 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
-- 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 3단계에서 추가: IP 요청 제한은 컨트롤러 메서드에 `@RateLimited("이름")`, 비밀번호 확인·연속 실패 잠금은 `PasswordChecker`(행을 FOR UPDATE로 잠근 뒤 호출), 실패 기록을 남기고 오류로 끝내야 하는 메서드는 `@Transactional(noRollbackFor = BusinessException.class)`, 내 정보 응답은 `UserService.toMe(user)`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기), 계정은 `TestAccounts`(가입 API로 생성, 승인은 DB로), 명세 대조는 `ApiSpecConformanceTest`(구현한 API의 경로·상태 코드·필드 이름을 openapi.yaml과 자동 비교)
+- 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 3단계에서 추가: IP 요청 제한은 컨트롤러 메서드에 `@RateLimited("이름")`, 비밀번호 확인·연속 실패 잠금은 `PasswordChecker`(행을 FOR UPDATE로 잠근 뒤 호출), 실패 기록을 남기고 오류로 끝내야 하는 메서드는 `@Transactional(noRollbackFor = BusinessException.class)`, 내 정보 응답은 `UserService.toMe(user)`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기), 계정은 `TestAccounts`(가입 API로 생성, 승인은 DB로), 명세 대조는 `ApiSpecConformanceTest`(구현한 API의 경로·상태 코드·필드 이름을 openapi.yaml과 자동 비교). 4단계에서 추가: 명세에 `additionalProperties: false`인 요청 DTO는 `@RejectUnknownFields`, PATCH는 `JsonNode`로 받아 직접 검사(예: `ProjectUpdate.parse`, Swagger 모양은 `@io.swagger...RequestBody(schema=...)`), 업로드 이미지는 `ImageFile.from(multipartFile)`(확장자+매직 바이트), 검색어는 `LikePattern.contains(q)`(이스케이프 문자 `!`), 아직 엔티티가 없는 테이블(pages·jobs·metadata_versions·book_files) 조회·취소는 각 도메인의 `*QueryRepository`(JDBC). 엔티티는 해당 단계에서 만든다
 - 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
 
 ## DB 규칙 (Flyway `V1__init.sql`)
@@ -156,9 +156,9 @@ com.dayseye.server
 | 1 | 프로젝트 골격 + 로컬 환경 | `docker compose up -d` 후 `./gradlew bootRun`으로 `GET /api/v1/health` 200. Flyway V1 적용되어 15개 테이블 생성 |
 | 2 | 공통 모듈 | 오류 응답 형식·예외 핸들러·오류 코드 enum, JWT 발급·검증 필터, 권한(승인) 게이트, 요청 ID 로깅, springdoc(`/api/swagger-ui.html`), S3 클라이언트(로컬 RustFS), 메일 발송 인터페이스(local=로그) |
 | 3 | 인증·사용자 API 9개 (소셜 로그인 2개는 보류) | Swagger에서 가입 → 로그인 → 내 정보 → 토큰 갱신 → 로그아웃이 명세대로. 잠금·중복·코드 만료 오류 코드 확인 |
-| 4 | 프로젝트 API 6개 | 생성 → 목록(검색·정렬·진행률) → 상세 → 수정(status 보내면 400) → 삭제(삭제 표시) → 표지 업로드(로컬 RustFS) |
+| 4 | 프로젝트 API 6개 + 가입 승인 API 3개(6단계에서 앞당김, 2026-11-17 결정) | 관리자 승인 → 생성 → 목록(검색·정렬·진행률) → 상세 → 수정(status 보내면 400) → 삭제(삭제 표시) → 표지 업로드(로컬 RustFS) |
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
-| 6 | 제작·관리자 API 13개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 가입 승인, 작업 재처리 |
+| 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
 
 지금 범위는 **1~4단계**다. 5단계부터는 사용자가 따로 지시할 때 시작한다.
 

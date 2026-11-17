@@ -328,6 +328,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TokenResponse'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
         '401':
           description: 만료·폐기된 토큰 → 재로그인
           content:

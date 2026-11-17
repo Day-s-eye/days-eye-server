@@ -36,6 +36,7 @@ None
 ## Error Response
 | Status | Code | 설명 |
 | --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | REFRESH_TOKEN_INVALID | 다시 로그인해 주세요 |
 
 ## Memo

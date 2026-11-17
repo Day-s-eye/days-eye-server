@@ -1,5 +1,6 @@
 package com.dayseye.server.common.error;
 
+import com.dayseye.server.common.storage.ImageFile;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import java.util.Objects;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tools.jackson.core.JacksonException;
@@ -107,9 +109,16 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.INVALID_INPUT, List.of());
     }
 
+    /** 업로드 파일이 10MB(요청 11MB)를 넘음. 업로드 API의 파일 항목 이름은 모두 image */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<ErrorResponse> tooLarge(MaxUploadSizeExceededException e) {
-        return respond(ErrorCode.INVALID_FILE, List.of());
+        return respond(ErrorCode.INVALID_FILE, List.of(new ErrorResponse.FieldError(ImageFile.FIELD, ImageFile.REASON)));
+    }
+
+    /** multipart 형식이 깨진 요청 (크기 초과는 위의 tooLarge가 먼저 받는다) */
+    @ExceptionHandler(MultipartException.class)
+    ResponseEntity<ErrorResponse> brokenMultipart(MultipartException e) {
+        return respond(ErrorCode.INVALID_INPUT, List.of(new ErrorResponse.FieldError(ImageFile.FIELD, "필수 입력입니다")));
     }
 
     /** 정의되지 않은 경로와 메서드는 모두 404 NOT_FOUND (명세 공통 규칙 6) */
