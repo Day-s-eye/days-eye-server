@@ -1,7 +1,10 @@
 package com.dayseye.server.common.security;
 
+import com.dayseye.server.common.config.LocalCorsConfig;
 import com.dayseye.server.common.error.ErrorResponseWriter;
 import com.dayseye.server.user.repository.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,6 +18,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfigurationSource;
 
 /**
  * 보안 설정.
@@ -34,7 +38,9 @@ public class SecurityConfig {
                                             UserRepository userRepository,
                                             ErrorResponseWriter errorResponseWriter,
                                             RestAuthenticationEntryPoint authenticationEntryPoint,
-                                            RestAccessDeniedHandler accessDeniedHandler) throws Exception {
+                                            RestAccessDeniedHandler accessDeniedHandler,
+                                            @Qualifier(LocalCorsConfig.BEAN_NAME)
+                                            ObjectProvider<CorsConfigurationSource> corsConfigurationSource) throws Exception {
         JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(jwtProvider, userRepository);
         ApprovalGateFilter approvalGate = new ApprovalGateFilter(errorResponseWriter);
 
@@ -53,6 +59,11 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler))
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(approvalGate, JwtAuthenticationFilter.class);
+        // 로컬 프로필에만 CORS 설정이 있다 (LocalCorsConfig). 브라우저의 사전 요청(OPTIONS)이 로그인 검사에 막히지 않도록 보안 필터에서 처리
+        CorsConfigurationSource cors = corsConfigurationSource.getIfAvailable();
+        if (cors != null) {
+            http.cors(c -> c.configurationSource(cors));
+        }
         return http.build();
     }
 
