@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# EC2(Amazon Linux 2023)에 처음 한 번 실행: 스왑 2GB, Docker, Docker Compose, git, cron 설치
-# 사용: bash deploy/ec2-setup.sh   (ec2-user로 실행, 중간에 sudo 사용)
+# EC2(Ubuntu Server 26.04 LTS, 24.04도 동작)에 처음 한 번 실행: 스왑, Docker, Docker Compose, git, cron 설치
+# 사용: bash deploy/ec2-setup.sh   (ubuntu 사용자로 실행, 중간에 sudo 사용)
 # 다시 실행해도 이미 된 단계는 건너뛴다.
 set -euo pipefail
 
-echo "== 1) 스왑 2GB (메모리 4GB에 서버 빌드·API·워커가 같이 돌아서)"
+# apt가 설치 중에 질문 창(서비스 재시작 확인 등)을 띄워 멈추지 않게 하고,
+# 처음 부팅 직후 자동 업데이트가 패키지 잠금을 잡고 있으면 끝날 때까지(최대 10분) 기다린다
+apt_get() {
+  sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a \
+    apt-get -y -q -o DPkg::Lock::Timeout=600 "$@"
+}
+
+echo "== 0) 첫 부팅 초기화(cloud-init)가 끝나기를 기다림"
+cloud-init status --wait >/dev/null 2>&1 || true
+
+# 메모리가 2GB보다 작으면(프리 티어 t2·t3.micro = 1GB) 4GB, 아니면 2GB. 서버 빌드(Gradle)와 실행 중인 API가 겹칠 때 버티게
+mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "$mem_mb" -lt 2000 ]; then swap_mb=4096; else swap_mb=2048; fi
+echo "== 1) 스왑 $((swap_mb / 1024))GB (메모리 ${mem_mb}MB)"
 if ! swapon --show | grep -q /swapfile; then
-  sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+  sudo dd if=/dev/zero of=/swapfile bs=1M count="$swap_mb" status=none
   sudo chmod 600 /swapfile
   sudo mkswap /swapfile >/dev/null
   sudo swapon /swapfile
@@ -14,15 +27,20 @@ if ! swapon --show | grep -q /swapfile; then
 fi
 swapon --show
 
-echo "== 2) Docker, git, cron"
-sudo dnf install -y -q docker git cronie
-sudo systemctl enable --now docker crond
-sudo usermod -aG docker ec2-user
+echo "== 2) Docker, git, cron (Ubuntu 기본 저장소)"
+apt_get update
+apt_get install docker.io git cron curl ca-certificates
+# Compose v2·Buildx 패키지는 Ubuntu 버전에 따라 없거나 오래됐을 수 있다. 있으면 설치하고, 없거나 낮으면 3)·4)에서 GitHub 배포본을 받는다
+apt_get install docker-compose-v2 || echo "(docker-compose-v2 패키지 없음 → 3단계에서 설치)"
+apt_get install docker-buildx || echo "(docker-buildx 패키지 없음 → 4단계에서 설치)"
+sudo systemctl enable --now docker cron
+sudo usermod -aG docker "$USER"
 
+# /usr/local/lib에 둔 플러그인이 Ubuntu 패키지(/usr/libexec)보다 먼저 쓰인다
 PLUGINS=/usr/local/lib/docker/cli-plugins
 sudo mkdir -p "$PLUGINS"
 
-echo "== 3) Docker Compose 플러그인 (Amazon Linux 저장소에 없어서 GitHub 배포본을 받는다)"
+echo "== 3) Docker Compose 플러그인"
 if ! sudo docker compose version >/dev/null 2>&1; then
   sudo curl -fsSL -o "$PLUGINS/docker-compose" \
     "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)"
