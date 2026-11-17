@@ -132,7 +132,7 @@ com.dayseye.server
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 
 - 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
-- 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2는 프리 티어 1GB 기준, 2026-11-18 4GB에서 변경)
+- 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2는 프리 티어 t3.small 2GB, 설정은 1GB에서도 돌게 API 768MB. 2026-11-18 4GB에서 변경)
 - 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE

@@ -14,9 +14,9 @@ apt_get() {
 echo "== 0) 첫 부팅 초기화(cloud-init)가 끝나기를 기다림"
 cloud-init status --wait >/dev/null 2>&1 || true
 
-# 메모리가 2GB보다 작으면(프리 티어 t2·t3.micro = 1GB) 4GB, 아니면 2GB. 서버 빌드(Gradle)와 실행 중인 API가 겹칠 때 버티게
+# 메모리가 2GB 이하면(t3.small의 실제 값은 약 1.9GB, t3.micro는 1GB) 4GB, 아니면 2GB. 서버 빌드(Gradle)와 실행 중인 API가 겹칠 때 버티게
 mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-if [ "$mem_mb" -lt 2000 ]; then swap_mb=4096; else swap_mb=2048; fi
+if [ "$mem_mb" -lt 3000 ]; then swap_mb=4096; else swap_mb=2048; fi
 echo "== 1) 스왑 $((swap_mb / 1024))GB (메모리 ${mem_mb}MB)"
 if ! swapon --show | grep -q /swapfile; then
   sudo dd if=/dev/zero of=/swapfile bs=1M count="$swap_mb" status=none
