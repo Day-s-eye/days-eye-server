@@ -7,6 +7,9 @@ spring:
     password: ${LOCAL_DB_PASSWORD:root}
 
 app:
+  cors:
+    # 웹 팀 로컬 개발 서버 주소 (Vite 5173, CRA·Next 3000). 다르면 쉼표로 추가
+    allowed-origins: http://localhost:5173,http://localhost:3000
   jwt:
     # 로컬 개발 전용 서명 키 (운영은 .env의 JWT_SECRET)
     secret: local-development-only-jwt-secret-0123456789
