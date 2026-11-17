@@ -161,7 +161,7 @@ class ApiSpecConformanceTest {
         return null;
     }
 
-    /** $ref를 따라가고, anyOf [객체, null] 같은 nullable 표기는 객체 쪽을 고른다 */
+    /** $ref를 따라가고, anyOf [객체, null] 같은 nullable 표기는 객체 쪽을, allOf는 필드를 합친다 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> resolve(Object schema, Map<String, Object> spec) {
         if (!(schema instanceof Map<?, ?> map)) {
@@ -170,6 +170,16 @@ class ApiSpecConformanceTest {
         if (map.get("$ref") instanceof String ref) {
             Map<String, Object> schemas = (Map<String, Object>) ((Map<String, Object>) spec.get("components")).get("schemas");
             return resolve(schemas.get(ref.substring(ref.lastIndexOf('/') + 1)), spec);
+        }
+        if (map.get("allOf") instanceof List<?> parts) {
+            Map<String, Object> merged = new java.util.LinkedHashMap<>();
+            for (Object part : parts) {
+                Map<String, Object> resolved = resolve(part, spec);
+                if (resolved != null && resolved.get("properties") instanceof Map<?, ?> props) {
+                    merged.putAll((Map<String, Object>) props);
+                }
+            }
+            return Map.of("properties", merged);
         }
         if (map.get("anyOf") instanceof List<?> options) {
             for (Object option : options) {

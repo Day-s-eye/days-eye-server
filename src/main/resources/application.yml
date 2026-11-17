@@ -21,6 +21,11 @@ spring:
           time_zone: UTC
   flyway:
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      # 사진·표지 업로드: 파일 10MB, 요청 전체 11MB (기본 1MB). 넘으면 400 INVALID_FILE
+      max-file-size: 10MB
+      max-request-size: 11MB
   jackson:
     # API 응답 시각은 서울 시간
     time-zone: Asia/Seoul
@@ -28,6 +33,9 @@ spring:
 server:
   port: 8080
   shutdown: graceful
+  tomcat:
+    # 한도를 넘는 업로드도 끝까지 읽고 400 JSON으로 응답하도록 (기본 2MB면 연결이 끊겨 앱·웹이 오류 내용을 못 받음)
+    max-swallow-size: 20MB
 
 springdoc:
   # 운영에서도 CloudFront /api/* 경로로 접근하도록 /api 아래에 둔다
