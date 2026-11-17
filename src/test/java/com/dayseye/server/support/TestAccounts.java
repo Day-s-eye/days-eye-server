@@ -32,15 +32,23 @@ public final class TestAccounts {
     }
 
     public static String signupBody(String loginId, String email, String password) {
-        return ApiClient.body(Map.of("loginId", loginId, "password", password, "name", "홍길동", "email", email,
+        return signupBody(loginId, email, password, "홍길동");
+    }
+
+    public static String signupBody(String loginId, String email, String password, String name) {
+        return ApiClient.body(Map.of("loginId", loginId, "password", password, "name", name, "email", email,
                 "agreeTerms", true, "agreePrivacy", true));
     }
 
     /** 가입 API로 승인 대기(PENDING) 계정을 만든다 */
     public static Account signUp(ApiClient api) {
+        return signUp(api, "홍길동");
+    }
+
+    public static Account signUp(ApiClient api, String name) {
         String loginId = newLoginId();
         String email = loginId + "@test.local";
-        HttpResponse<String> response = api.post(SIGNUP, signupBody(loginId, email, PASSWORD));
+        HttpResponse<String> response = api.post(SIGNUP, signupBody(loginId, email, PASSWORD, name));
         assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
         return new Account(ApiClient.json(response).get("id").asLong(), loginId, email, PASSWORD);
     }

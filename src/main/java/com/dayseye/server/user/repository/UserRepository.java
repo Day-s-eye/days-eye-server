@@ -4,10 +4,14 @@ import com.dayseye.server.user.domain.ApprovalStatus;
 import com.dayseye.server.user.domain.User;
 import com.dayseye.server.user.domain.UserRole;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -25,4 +29,40 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     /** 가입 승인 요청 메일을 받을 사람: 승인된 관리자 전원 */
     List<User> findAllByApprovalStatusAndRole(ApprovalStatus approvalStatus, UserRole role);
+
+    /** 관리자 사용자 목록: 승인 상태로 거르고, pattern이 있으면 이름·이메일·소속에서 부분 일치 */
+    @Query("""
+            select u from User u
+            where u.approvalStatus = :status
+              and (:pattern is null
+                   or u.name like :pattern escape '!'
+                   or u.email like :pattern escape '!'
+                   or u.org like :pattern escape '!')
+            """)
+    Page<User> searchForAdmin(@Param("status") ApprovalStatus status, @Param("pattern") String pattern, Pageable pageable);
+
+    /**
+     * 승인: 아직 승인 대기일 때만 바꾼다. 바뀐 행 수가 1이면 이 요청이 처리한 것
+     * (관리자 여럿이 동시에 승인·반려해도 하나만 반영되고 나머지는 0 → 409 ALREADY_PROCESSED).
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update User u set u.approvalStatus = :approved, u.role = :role, u.org = :org,
+                   u.processedBy = :adminId, u.processedAt = :now
+            where u.id = :userId and u.approvalStatus = :pending
+            """)
+    int approveIfPending(@Param("userId") long userId, @Param("role") UserRole role, @Param("org") String org,
+                         @Param("adminId") long adminId, @Param("now") LocalDateTime now,
+                         @Param("approved") ApprovalStatus approved, @Param("pending") ApprovalStatus pending);
+
+    /** 반려: 승인과 같은 방식 (조건부 UPDATE) */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update User u set u.approvalStatus = :rejected, u.rejectReason = :reason,
+                   u.processedBy = :adminId, u.processedAt = :now
+            where u.id = :userId and u.approvalStatus = :pending
+            """)
+    int rejectIfPending(@Param("userId") long userId, @Param("reason") String reason,
+                        @Param("adminId") long adminId, @Param("now") LocalDateTime now,
+                        @Param("rejected") ApprovalStatus rejected, @Param("pending") ApprovalStatus pending);
 }
