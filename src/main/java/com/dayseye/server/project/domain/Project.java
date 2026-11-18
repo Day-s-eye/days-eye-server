@@ -131,6 +131,32 @@ public class Project {
         touch(nowUtc);
     }
 
+    /** 검증 완료: CAPTURING → METADATA_RUNNING (메타데이터 작업 등록과 같은 트랜잭션) */
+    public void startMetadata(LocalDateTime nowUtc) {
+        this.status = ProjectStatus.METADATA_RUNNING;
+        touch(nowUtc);
+    }
+
+    /** 변환 요청: METADATA_REVIEW → CONVERTING (HWP_EXPORT 작업 등록과 같은 트랜잭션) */
+    public void startConversion(LocalDateTime nowUtc) {
+        this.status = ProjectStatus.CONVERTING;
+        touch(nowUtc);
+    }
+
+    /** 최종 승인 (관장): FINAL_REVIEW → COMPLETED, 승인자·시각 기록 */
+    public void approve(long reviewerId, LocalDateTime nowUtc) {
+        this.status = ProjectStatus.COMPLETED;
+        this.finalApprovedBy = reviewerId;
+        this.finalApprovedAt = nowUtc;
+        touch(nowUtc);
+    }
+
+    /** 검수 화면으로 되돌리기 (관장): FINAL_REVIEW → METADATA_REVIEW */
+    public void returnToReview(LocalDateTime nowUtc) {
+        this.status = ProjectStatus.METADATA_REVIEW;
+        touch(nowUtc);
+    }
+
     /** 변환(HWP_EXPORT) 작업이 FAILED로 확정됨 (복구 스케줄러): 제작 담당자가 다시 변환을 요청할 수 있게 METADATA_REVIEW로 */
     public void conversionFailed(LocalDateTime nowUtc) {
         if (status == ProjectStatus.CONVERTING) {

@@ -186,7 +186,8 @@ public class ProjectService {
                 p.getStatus(), counts.progress(), owner, UtcTime.toSeoul(p.getCreatedAt()), UtcTime.toSeoul(p.getUpdatedAt()));
     }
 
-    private ProjectDetail detail(Project p) {
+    /** 프로젝트 상세 응답 (단계 API의 응답에도 쓴다) */
+    public ProjectDetail detail(Project p) {
         PageCounts counts = PageCounts.of(pageCountRepository.countByStatus(List.of(p.getId())).get(p.getId()));
         ProjectJob currentJob = jobRepository.findLatestBookJob(p.getId())
                 .filter(job -> VISIBLE_JOB_STATUSES.contains(job.status()))
