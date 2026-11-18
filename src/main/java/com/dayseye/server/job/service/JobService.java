@@ -1,28 +1,68 @@
 package com.dayseye.server.job.service;
 
-import com.dayseye.server.job.repository.JobQueryRepository;
+import com.dayseye.server.common.error.BusinessException;
+import com.dayseye.server.common.error.ErrorCode;
+import com.dayseye.server.job.domain.JobType;
+import com.dayseye.server.job.repository.JobRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
-/** 작업 큐. 4단계는 프로젝트 삭제 때의 취소만 (등록·선점·복구 스케줄러는 5단계) */
+/**
+ * 작업 큐 (서버 쪽). 등록과 취소는 원인이 된 저장(업로드·재촬영·삭제 등)과 같은 트랜잭션에서 부른다 (CLAUDE.md 규칙 12).
+ * 워커용 API는 없다. 워커는 DB에서 직접 선점·완료 보고한다 (docs/worker/작업_큐_계약.md).
+ */
 @Service
 @RequiredArgsConstructor
 public class JobService {
 
-    private final JobQueryRepository jobRepository;
+    private final JobRepository jobRepository;
+    private final JsonMapper jsonMapper;
 
     /**
-     * 프로젝트의 대기·진행 중 작업과 끝나지 않은 시도 이력을 CANCELED로. 원인이 된 저장(삭제 표시)과 같은 트랜잭션에서 부른다.
+     * 페이지 사진의 OCR 작업 등록. payload에 워커가 읽을 원본 사진 키와 버전을 담는다.
+     * 같은 페이지의 대기·진행 중 작업이 남아 있으면 409 JOB_IN_PROGRESS (재촬영은 먼저 취소하고 부른다).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long enqueueOcr(long projectId, long pageId, long imageId, String imageKey, int imageVersion, LocalDateTime nowUtc) {
+        return enqueue(JobType.OCR, projectId, pageId, imageId,
+                Map.of("imageKey", imageKey, "imageVersion", imageVersion), nowUtc);
+    }
+
+    /** 작업 등록. 같은 대상(종류·프로젝트·페이지)의 대기·진행 중 작업이 있으면 409 JOB_IN_PROGRESS */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long enqueue(JobType type, long projectId, Long pageId, Long imageId, Map<String, ?> payload, LocalDateTime nowUtc) {
+        String payloadJson = payload == null ? null : jsonMapper.writeValueAsString(payload);
+        try {
+            return jobRepository.insert(type, projectId, pageId, imageId, payloadJson, nowUtc);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.JOB_IN_PROGRESS);
+        }
+    }
+
+    /**
+     * 프로젝트의 대기·진행 중 작업과 끝나지 않은 시도 이력을 CANCELED로 (프로젝트 삭제). 프로젝트 행을 잠근 다음에 부른다.
      *
      * @return 취소한 작업 수
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public int cancelActiveJobsOfProject(long projectId, LocalDateTime nowUtc) {
-        List<Long> jobIds = jobRepository.lockActiveJobIds(projectId);
+        return cancel(jobRepository.lockActiveJobIdsOfProject(projectId), nowUtc);
+    }
+
+    /** 페이지의 대기·진행 중 OCR·교열 작업을 CANCELED로 (재촬영). 프로젝트·페이지 행을 잠근 다음에 부른다 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int cancelActiveJobsOfPage(long pageId, LocalDateTime nowUtc) {
+        return cancel(jobRepository.lockActiveJobIdsOfPage(pageId), nowUtc);
+    }
+
+    private int cancel(List<Long> jobIds, LocalDateTime nowUtc) {
         if (jobIds.isEmpty()) {
             return 0;
         }

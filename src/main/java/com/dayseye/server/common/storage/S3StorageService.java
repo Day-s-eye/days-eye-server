@@ -31,6 +31,11 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
+    public byte[] get(String key) {
+        return s3Client.getObjectAsBytes(request -> request.bucket(properties.bucket()).key(key)).asByteArray();
+    }
+
+    @Override
     public PresignedUrl presignGet(String key) {
         OffsetDateTime expiresAt = OffsetDateTime.now(clock).plus(properties.presignTtl()).truncatedTo(ChronoUnit.SECONDS);
         GetObjectPresignRequest request = GetObjectPresignRequest.builder()

@@ -12,6 +12,19 @@ public interface StorageService {
 
     void delete(String key);
 
+    /** 파일 내용을 읽는다 (텍스트 md 등 서버가 응답에 그대로 담는 작은 파일). 없으면 예외 */
+    byte[] get(String key);
+
+    /** UTF-8 텍스트 파일 (page_texts의 md) */
+    default String getText(String key) {
+        return new String(get(key), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** UTF-8 텍스트 파일 저장 */
+    default void putText(String key, String text, String contentType) {
+        put(key, text.getBytes(java.nio.charset.StandardCharsets.UTF_8), contentType);
+    }
+
     /** 내려받기용 presigned URL (5분 유효). 응답의 coverUrl, thumbUrl 등에 쓴다 */
     PresignedUrl presignGet(String key);
 

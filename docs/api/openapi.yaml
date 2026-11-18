@@ -2021,7 +2021,7 @@ components:
       properties:
         version: {type: integer, format: int32, x-db: page_texts.version}
         kind: {type: string, enum: [OCR, PROOF, HUMAN], description: 'OCR 결과, 교열 결과, 사람이 고친 것', x-db: page_texts.kind}
-        content: {type: string, description: 본문 (md)}
+        content: {type: string, description: '본문 (md). 글자가 없는 쪽은 빈 문자열일 수 있음'}
         confidence: {type: [number, 'null'], format: double, minimum: 0, maximum: 1, description: OCR·교열 신뢰도. 사람이 고친 것은 null, x-db: page_texts.confidence}
         imageVersion: {type: integer, format: int32, description: 어느 사진 버전에서 나온 텍스트인지, x-db: page_images.version}
         createdBy:
@@ -2087,7 +2087,7 @@ components:
       additionalProperties: false
       properties:
         baseVersion: {type: integer, format: int32, minimum: 1, description: 수정을 시작할 때 본 latestText.version}
-        content: {type: string, minLength: 1, maxLength: 50000, description: 고친 본문 (md)}
+        content: {type: string, minLength: 0, maxLength: 50000, description: '고친 본문 (md). 글자가 없는 쪽(그림만 있거나 빈 면)은 빈 문자열'}
       example: {baseVersion: 2, content: '첫째 줄 본문\n둘째 줄 본문'}
     TextCorrectionResponse:
       type: object

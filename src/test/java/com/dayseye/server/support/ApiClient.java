@@ -68,11 +68,27 @@ public final class ApiClient {
     /** multipart/form-data로 파일 하나를 보낸다 (표지·사진 업로드) */
     public HttpResponse<String> multipart(String method, String path, String accessToken, String partName,
                                           String filename, String contentType, byte[] content) {
+        return multipart(method, path, accessToken, Map.of(), partName, filename, contentType, content);
+    }
+
+    /** multipart/form-data로 글자 항목(fields)과 파일 하나를 보낸다 (사진 업로드의 seq, captureMode). partName이 null이면 파일 없이 */
+    public HttpResponse<String> multipart(String method, String path, String accessToken, Map<String, String> fields,
+                                          String partName, String filename, String contentType, byte[] content) {
         String boundary = "----dayseye" + System.nanoTime();
-        byte[] head = ("--" + boundary + "\r\n"
-                + "Content-Disposition: form-data; name=\"" + partName + "\"; filename=\"" + filename + "\"\r\n"
-                + "Content-Type: " + contentType + "\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        StringBuilder text = new StringBuilder();
+        fields.forEach((name, value) -> text.append("--").append(boundary).append("\r\n")
+                .append("Content-Disposition: form-data; name=\"").append(name).append("\"\r\n\r\n")
+                .append(value).append("\r\n"));
+        if (partName == null) {
+            content = new byte[0];
+        } else {
+            text.append("--").append(boundary).append("\r\n")
+                    .append("Content-Disposition: form-data; name=\"").append(partName).append("\"; filename=\"")
+                    .append(filename).append("\"\r\n")
+                    .append("Content-Type: ").append(contentType).append("\r\n\r\n");
+        }
+        byte[] head = text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] tail = ((partName == null ? "" : "\r\n") + "--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] body = new byte[head.length + content.length + tail.length];
         System.arraycopy(head, 0, body, 0, head.length);
         System.arraycopy(content, 0, body, head.length, content.length);
