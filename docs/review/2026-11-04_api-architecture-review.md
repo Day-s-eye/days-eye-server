@@ -19,7 +19,7 @@
 | 9 | 운영에서 Swagger 접근 불가 | **반영**: `/api/swagger-ui.html`, `/api/v3/api-docs` (2단계에서 화면 파일까지 /api 아래로 오는지 확인) | CLAUDE.md, openapi, README, prompts |
 | 10 | (a) SSM 읽기 권한 없음 (b) BCrypt 해시의 `$` 손상 | (a) **해소**: SSM을 쓰지 않고 EC2 `.env`로 비밀값 주입 (권한 요청 불필요) (b) 1단계 구현 때 처리 | 인프라 문서, CLAUDE.md |
 | 11 | 변경분 폴링 유실 (커밋 지연, 초 단위, 작업만 바뀐 경우) | **반영** (5단계): serverTime은 DB 시각, `updated_at >= updatedSince - 10초`. 작업 실패 시 스케줄러가 pages.updated_at 갱신 | PageService, JobRecoveryService |
-| 12 | presigned URL 만료, S3 CORS, 다운로드 파일 이름 | 4단계(표지)·5단계 이후. S3 CORS가 필요하면 운영진 요청 | - |
+| 12 | presigned URL 만료, S3 CORS, 다운로드 파일 이름 | 다운로드 파일 이름은 **반영** (6단계: presigned URL에 Content-Disposition "도서명.hwpx"). URL 만료 시 재요청은 앱·웹 몫(5분). S3 CORS는 웹이 직접 S3에 올리지 않으므로 불필요 | StorageService.presignDownload |
 | 13 | 인증 코드 무작위 대입, 메일 한도 소진, 아이디 존재 노출 | **반영**: 이메일별 24시간 10회, IP별 분당 20회(429), 없는 아이디 더미 BCrypt | openapi, ERD email_codes Note, CLAUDE.md |
 | 14 | 리프레시 토큰 회전 + 응답 유실·동시 갱신 | 앱·웹에 single-flight 공유. 서버 유예 창은 하지 않음 | CLAUDE.md 구현 주의 |
 | 15 | BUILD_DONE·JOB_FAILED 메일 보낼 주체 없음 | **반영** (2026-11-18): JOB_FAILED는 서버 스케줄러(주인 + 관리자, 프로젝트당 1통). BUILD_DONE은 워커가 notification_logs PENDING만 남기고 서버가 가져가 발송(6단계) | CLAUDE.md, JobFailureNotifier |
@@ -29,9 +29,9 @@
 | 19 | 비밀번호 64자 ↔ BCrypt 72바이트 | **반영**: ASCII 33~126만 허용 (pattern) | openapi Password |
 | 20 | 단계 API 중복 호출·재전송, SEQ_DUPLICATE 읽기 시점 | SEQ_DUPLICATE는 **반영** (프로젝트 행 잠금 후 확인, 같은 트랜잭션에서 읽음). 단계 API는 6단계 | CLAUDE.md 구현 주의 |
 | 21 | currentJob·processing 선택 규칙 | **반영**: processing은 현재 사진의 가장 최근 OCR·교열 작업이 PENDING·RUNNING·FAILED일 때 | CLAUDE.md, PageViews |
-| 22 | book_files S3 키 확장자 고정 vs format HWP | 5단계 이후 | - |
+| 22 | book_files S3 키 확장자 고정 vs format HWP | **반영**: 키는 워커가 형식에 맞춰 정하고(.hwpx/.hwp) 서버는 저장된 키를 그대로 쓴다. 파일 이름 확장자는 format으로 | 작업_큐_계약 4-5 |
 | 23 | 삭제된 프로젝트의 작업 재처리·집계 | **결정** (2026-11-18): 재처리 404, 통계에서 제외. 구현은 6단계 | CLAUDE.md |
-| 24 | editedByHuman 재실행 경로 없음 | 5단계 이후 | - |
+| 24 | editedByHuman 재실행 경로 없음 | 서버는 수정 때 바뀐 블록만 editedByHuman=true로 기록(6단계). 규칙 재실행 시 보존은 워커 규칙으로 정함 | 작업_큐_계약 4-4 |
 | 25 | 비밀번호 변경 후 액세스 토큰 30분 잔존 | 명세에 명시함 (현 상태 유지) | openapi changePassword |
 | 26 | 가입 이메일 미검증, 반려자 재신청 불가 | 5단계 이후 (팀 결정) | - |
 | 27 | 4GB EC2, 썸네일 픽셀 상한, seq 상한 | 메모리 상한은 prod compose(1GB 서버 기준으로 낮춤), 썸네일은 **반영**(1억 화소 초과 400, 줄여 읽기). seq 상한은 명세 변경이라 사용자 확인 필요 | CLAUDE.md |
