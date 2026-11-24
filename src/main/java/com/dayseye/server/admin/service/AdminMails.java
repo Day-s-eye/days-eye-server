@@ -36,7 +36,6 @@ final class AdminMails {
     private static String roleName(UserRole role) {
         return switch (role) {
             case PRODUCER -> "제작 담당자";
-            case FINAL_REVIEWER -> "관장";
             case ADMIN -> "관리자";
         };
     }

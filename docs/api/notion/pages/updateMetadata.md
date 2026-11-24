@@ -48,7 +48,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ## Memo
-- 주인만. 프로젝트가 METADATA_REVIEW일 때만 (최종 확인 중이면 관장이 먼저 검수 화면으로 되돌려야 함).
+- 주인만. 프로젝트가 METADATA_REVIEW일 때만 (최종 확인 중이면 먼저 검수 화면으로 되돌리기(return)를 해야 함).
 - baseVersion이 최신이 아니면 409 VERSION_CONFLICT + 최신 버전 정보.
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (SVR-014 수정본을 새 버전으로 저장). 기준 버전과 달라진 블록은 서버가 editedByHuman=true로 표시해, 규칙을 다시 돌려도 덮어쓰지 않게 한다 (6.5).
 

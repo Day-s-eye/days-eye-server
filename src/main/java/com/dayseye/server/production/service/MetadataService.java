@@ -56,7 +56,7 @@ public class MetadataService {
     private final Clock clock;
 
     /**
-     * 조회: 주인·관장·관리자. 최신 버전이 있으면 READY, 없으면 최근 METADATA 작업으로
+     * 조회: 주인·관리자. 최신 버전이 있으면 READY, 없으면 최근 METADATA 작업으로
      * PROCESSING(대기·진행 중)·FAILED, 작업도 없으면 NOT_STARTED.
      */
     @Transactional(readOnly = true)

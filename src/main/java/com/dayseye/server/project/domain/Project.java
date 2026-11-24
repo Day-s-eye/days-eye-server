@@ -143,7 +143,7 @@ public class Project {
         touch(nowUtc);
     }
 
-    /** 최종 승인 (관장): FINAL_REVIEW → COMPLETED, 승인자·시각 기록 */
+    /** 최종 승인 (주인): FINAL_REVIEW → COMPLETED, 승인자·시각 기록 */
     public void approve(long reviewerId, LocalDateTime nowUtc) {
         this.status = ProjectStatus.COMPLETED;
         this.finalApprovedBy = reviewerId;
@@ -151,7 +151,7 @@ public class Project {
         touch(nowUtc);
     }
 
-    /** 검수 화면으로 되돌리기 (관장): FINAL_REVIEW → METADATA_REVIEW */
+    /** 검수 화면으로 되돌리기 (주인): FINAL_REVIEW → METADATA_REVIEW */
     public void returnToReview(LocalDateTime nowUtc) {
         this.status = ProjectStatus.METADATA_REVIEW;
         touch(nowUtc);

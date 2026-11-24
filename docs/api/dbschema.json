@@ -40,7 +40,6 @@
    "maxLength": null,
    "enum": [
     "PRODUCER",
-    "FINAL_REVIEWER",
     "ADMIN"
    ]
   },

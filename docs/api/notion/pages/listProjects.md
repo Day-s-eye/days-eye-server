@@ -4,7 +4,7 @@
 
 목록 (검색·정렬·진행률)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-006, APP-004, WEB-003
 
@@ -41,7 +41,7 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ## Memo
-- 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관장(FINAL_REVIEWER)·관리자(ADMIN)는 전체.
+- 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관리자(ADMIN)는 전체.
 - 1차는 단일 기관 운영을 전제로 한다 (여러 기관이 쓰게 되면 소속 기관 기준으로 범위를 좁혀야 함).
 - 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. pages 상태 집계로 계산하며 저장하지 않음.
 - 프로젝트가 없거나 검색 결과가 없으면 404가 아니라 200 + items: [] (WEB-003 '프로젝트가 없는 경우'는 화면에서 안내).

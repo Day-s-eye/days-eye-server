@@ -17,7 +17,7 @@ None
 ## Body
 ```json
 {
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN",
+  "role": "PRODUCER" | "ADMIN",
   "org": string,  // max 100
 }
 ```
@@ -31,7 +31,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,
@@ -53,4 +53,4 @@ None
 ## Memo
 - 관리자만. 승인 대기(PENDING) 사용자만 (이미 처리됐으면 409 ALREADY_PROCESSED, SVR-005 이미 처리된 사용자는 변경 없음).
 - 관리자 여럿이 동시에 승인·반려해도 하나만 반영되고 결과 메일도 한 번만 보낸다 (나머지는 409 ALREADY_PROCESSED).
-- 역할(제작 담당자·관장·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
+- 역할(제작 담당자·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).

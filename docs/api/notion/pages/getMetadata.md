@@ -4,7 +4,7 @@
 
 최신 DAISY 구조 (블록 json)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
@@ -40,7 +40,7 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ## Memo
-- 주인, 관장, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
+- 주인, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
 - 아직 없으면 404가 아니라 200 + status(NOT_STARTED·PROCESSING·FAILED)와 작업 정보 (SVR-014 미생성 시 처리 상태 안내).
 - 블록 종류(MetadataBlock.type)와 필드는 AI 담당과 최종 확정 예정인 초안.
 

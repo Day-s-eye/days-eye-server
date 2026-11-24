@@ -29,7 +29,6 @@ enum approval_status {
 }
 enum user_role {
   PRODUCER
-  FINAL_REVIEWER
   ADMIN
 }
 enum social_provider {

@@ -50,7 +50,7 @@ public class ProjectController {
     private final ProjectService projectService;
 
     @Operation(summary = "프로젝트 목록")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping
     public ProjectPage listProjects(
             @AuthenticationPrincipal AuthUser user,
@@ -76,7 +76,7 @@ public class ProjectController {
     }
 
     @Operation(summary = "프로젝트 상세")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping("/{projectId}")
     public ProjectDetail getProject(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId) {
         return projectService.get(user, projectId);

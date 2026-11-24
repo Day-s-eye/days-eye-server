@@ -67,11 +67,9 @@ class ProjectApiTest {
     @Test
     void 제작_담당자만_만들_수_있다() {
         String body = ApiClient.body(Map.of("name", "n", "bookTitle", "b"));
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
         String pending = TestAccounts.loginOk(api, TestAccounts.signUp(api)).get("accessToken").asString();
 
-        assertError(api.send("POST", PROJECTS, body, reviewer.accessToken()), 403, "FORBIDDEN");
         assertError(api.send("POST", PROJECTS, body, admin.accessToken()), 403, "FORBIDDEN");
         assertError(api.send("POST", PROJECTS, body, pending), 403, "NOT_APPROVED");
         assertError(api.send("POST", PROJECTS, body, null), 401, "UNAUTHORIZED");
@@ -91,14 +89,12 @@ class ProjectApiTest {
     // ── 상세 ──
 
     @Test
-    void 상세는_주인_관장_관리자만_볼_수_있다() {
+    void 상세는_주인과_관리자만_볼_수_있다() {
         long projectId = TestProjects.create(api, producer, "상세권한");
         LoggedIn otherProducer = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
 
         assertThat(api.get(PROJECTS + "/" + projectId, producer.accessToken()).statusCode()).isEqualTo(200);
-        assertThat(api.get(PROJECTS + "/" + projectId, reviewer.accessToken()).statusCode()).isEqualTo(200);
         assertThat(api.get(PROJECTS + "/" + projectId, admin.accessToken()).statusCode()).isEqualTo(200);
         assertError(api.get(PROJECTS + "/" + projectId, otherProducer.accessToken()), 403, "FORBIDDEN");
     }
@@ -152,7 +148,6 @@ class ProjectApiTest {
     @Test
     void 최신_메타데이터_버전과_완성_파일과_최종_승인자를_보여준다() {
         long projectId = TestProjects.create(api, producer, "완성");
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
         for (int version = 1; version <= 2; version++) {
             jdbc.update("INSERT INTO metadata_versions (project_id, version, source, s3_key) VALUES (?, ?, 'RULE', ?)",
                     projectId, version, "projects/" + projectId + "/metadata/v" + version + ".json");
@@ -165,14 +160,14 @@ class ProjectApiTest {
         jdbc.update("""
                 UPDATE projects SET status = 'COMPLETED', final_approved_by = ?, final_approved_at = '2026-11-17 02:00:00'
                 WHERE id = ?
-                """, reviewer.userId(), projectId);
+                """, producer.userId(), projectId);
 
         JsonNode project = ApiClient.json(api.get(PROJECTS + "/" + projectId, producer.accessToken()));
 
         assertThat(project.get("latestMetadataVersion").asInt()).isEqualTo(2);
         assertThat(project.get("latestBookFile").toString())
                 .isEqualTo("{\"version\":1,\"format\":\"HWPX\",\"createdAt\":\"2026-11-17T10:00:00+09:00\"}");
-        assertThat(project.get("finalApprovedBy").get("id").asLong()).isEqualTo(reviewer.userId());
+        assertThat(project.get("finalApprovedBy").get("id").asLong()).isEqualTo(producer.userId());
         assertThat(project.get("finalApprovedAt").asString()).isEqualTo("2026-11-17T11:00:00+09:00");
         assertThat(project.get("status").asString()).isEqualTo("COMPLETED");
     }
@@ -180,18 +175,16 @@ class ProjectApiTest {
     // ── 목록 ──
 
     @Test
-    void 제작_담당자는_자기_것만_관장과_관리자는_전체를_본다() {
+    void 제작_담당자는_자기_것만_관리자는_전체를_본다() {
         String marker = TestAccounts.newLoginId();
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         TestProjects.create(api, producer, marker + " A1");
         TestProjects.create(api, producer, marker + " A2");
         TestProjects.create(api, other, marker + " B1");
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
 
         assertThat(list("?q=" + marker, producer).get("totalCount").asLong()).isEqualTo(2);
         assertThat(list("?q=" + marker, other).get("totalCount").asLong()).isEqualTo(1);
-        assertThat(list("?q=" + marker, reviewer).get("totalCount").asLong()).isEqualTo(3);
         assertThat(list("?q=" + marker, admin).get("totalCount").asLong()).isEqualTo(3);
     }
 

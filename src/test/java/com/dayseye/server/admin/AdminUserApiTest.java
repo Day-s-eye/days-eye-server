@@ -110,13 +110,22 @@ class AdminUserApiTest {
     @Test
     void 이미_처리된_사용자는_409_없는_사용자는_404() {
         Account account = TestAccounts.signUp(api);
-        assertThat(approve(account.userId(), Map.of("role", "FINAL_REVIEWER", "org", "도서관")).statusCode()).isEqualTo(200);
+        assertThat(approve(account.userId(), Map.of("role", "PRODUCER", "org", "도서관")).statusCode()).isEqualTo(200);
 
         assertError(approve(account.userId(), Map.of("role", "ADMIN", "org", "도서관")), 409, "ALREADY_PROCESSED");
         assertError(reject(account.userId(), Map.of("reason", "x")), 409, "ALREADY_PROCESSED");
         assertError(approve(99_999_999L, Map.of("role", "PRODUCER", "org", "도서관")), 404, "USER_NOT_FOUND");
         assertThat(jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, account.userId()))
-                .isEqualTo("FINAL_REVIEWER");
+                .isEqualTo("PRODUCER");
+    }
+
+    @Test
+    void 관장_역할은_없어져서_400() {
+        Account account = TestAccounts.signUp(api);
+
+        assertError(approve(account.userId(), Map.of("role", "FINAL_REVIEWER", "org", "도서관")), 400, "INVALID_INPUT");
+        assertThat(jdbc.queryForObject("SELECT approval_status FROM users WHERE id = ?", String.class, account.userId()))
+                .isEqualTo("PENDING");
     }
 
     @Test

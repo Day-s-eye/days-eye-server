@@ -13,7 +13,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Flyway V1·V2가 ERD(docs/erd/days_eye_erd.dbml)와 Note의 추가 제약대로 만들어지는지 확인 */
+/** Flyway V1~V3이 ERD(docs/erd/days_eye_erd.dbml)와 Note의 추가 제약대로 만들어지는지 확인 */
 @IntegrationTest
 class FlywayMigrationTest {
 
@@ -36,11 +36,11 @@ class FlywayMigrationTest {
     }
 
     @Test
-    void V1과_V2가_적용된다() {
+    void V1부터_V3까지_적용된다() {
         List<String> versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class);
 
-        assertThat(versions).containsExactly("1", "2");
+        assertThat(versions).containsExactly("1", "2", "3");
     }
 
     @Test

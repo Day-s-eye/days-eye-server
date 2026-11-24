@@ -41,7 +41,8 @@ public class WorkerMailRelay {
             dispatcher.dispatch(id, new MailMessage((String) row.get("email"), PREFIX + "변환 완료: " + row.get("name"), """
                     '%s'(%s) 프로젝트의 HWP 변환이 끝났습니다.
 
-                    관장님의 최종 확인을 기다립니다. 고칠 내용이 있으면 관장님이 검수 화면으로 되돌려 메일로 알려 드립니다.
+                    완성 파일을 미리보기로 확인한 뒤 최종 승인해 주세요.
+                    고칠 곳이 있으면 검수 화면으로 되돌려 DAISY 구조를 고친 뒤 다시 변환하면 됩니다.
                     """.formatted(row.get("name"), row.get("book_title"))));
             started++;
         }

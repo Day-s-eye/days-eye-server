@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 페이지·검수 API의 공통 확인: 대상 찾기, 권한, 잠금.
- * - 보기(목록·상세·이력): 주인, 관장, 관리자 / 바꾸기(업로드·재촬영·판정·정정): 주인만 (역할은 컨트롤러 @PreAuthorize)
+ * - 보기(목록·상세·이력): 주인, 관리자 / 바꾸기(업로드·재촬영·판정·정정): 주인만 (역할은 컨트롤러 @PreAuthorize)
  * - 삭제된 프로젝트와 그 아래 페이지는 없는 것으로 (404)
  * - 바꾸는 API의 잠금 순서: projects → pages → jobs (CLAUDE.md 확정된 구현 결정)
  */
@@ -70,8 +70,7 @@ public class PageAccess {
     }
 
     private static void checkViewer(AuthUser user, Project project) {
-        boolean canView = user.hasRole(UserRole.FINAL_REVIEWER) || user.hasRole(UserRole.ADMIN)
-                || project.isOwnedBy(user.userId());
+        boolean canView = user.hasRole(UserRole.ADMIN) || project.isOwnedBy(user.userId());
         if (!canView) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }

@@ -10,7 +10,7 @@
    목록·생성은 상위 자원 아래(/projects/{projectId}/pages), 하나를 다룰 때는 짧게(/pages/{pageId}).
    상태를 바꾸는 단계 동작은 POST + 동작 이름(/projects/{projectId}/build)으로 표현
 3. 인증: Authorization: Bearer {액세스 토큰} (30분). 리프레시 토큰(14일)은 요청 본문으로 주고받고, 재발급마다 새로 발급
-4. 권한: 비회원(NONE) / 로그인(LOGIN, 미승인 포함) / 제작 담당자(PRODUCER) / 관장(FINAL_REVIEWER) / 관리자(ADMIN).
+4. 권한: 비회원(NONE) / 로그인(LOGIN, 미승인 포함) / 제작 담당자(PRODUCER, 기관 담당자 한 명이 입력·검수·최종 승인을 모두 맡음) / 관리자(ADMIN, 데이즈아이 운영자).
    미승인 사용자는 GET /users/me, PUT /users/me/password, POST /auth/logout만 가능 (그 외 403 NOT_APPROVED)
    반려(REJECTED) 사용자는 인증이 필요한 모든 API에서 403 ACCOUNT_REJECTED (반려할 때 리프레시 토큰도 전부 폐기)
 5. 성공 응답: 감싸지 않고 데이터를 그대로 반환. 단, 최상위는 항상 JSON 객체 (목록도 배열을 바로 주지 않고 객체에 담음)
@@ -101,9 +101,9 @@
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| listProjects | GET | `/api/v1/projects` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 목록 (검색·정렬·진행률) |
+| listProjects | GET | `/api/v1/projects` | PRODUCER, ADMIN | APP, WEB | 목록 (검색·정렬·진행률) |
 | createProject | POST | `/api/v1/projects` | PRODUCER | APP, WEB | 생성 (촬영 중 상태로 시작) |
-| getProject | GET | `/api/v1/projects/{projectId}` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) |
+| getProject | GET | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) |
 | updateProject | PATCH | `/api/v1/projects/{projectId}` | PRODUCER | APP, WEB | 도서 정보 수정 |
 | deleteProject | DELETE | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (삭제 표시 방식, 완료 도서는 관리자만) |
 | uploadProjectCover | PUT | `/api/v1/projects/{projectId}/cover` | PRODUCER | WEB | 표지 이미지 업로드 |
@@ -113,8 +113,8 @@
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | uploadPage | POST | `/api/v1/projects/{projectId}/pages` | PRODUCER | APP | 사진 업로드 → 페이지 생성·OCR 작업 등록 |
-| listPages | GET | `/api/v1/projects/{projectId}/pages` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) |
-| getPage | GET | `/api/v1/pages/{pageId}` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) |
+| listPages | GET | `/api/v1/projects/{projectId}/pages` | PRODUCER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) |
+| getPage | GET | `/api/v1/pages/{pageId}` | PRODUCER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) |
 | replacePageImage | PUT | `/api/v1/pages/{pageId}/image` | PRODUCER | APP | 재촬영 (사진 교체 → OCR 재등록) |
 
 ### 검수 (3개)
@@ -123,19 +123,19 @@
 | --- | --- | --- | --- | --- | --- |
 | reviewPage | POST | `/api/v1/pages/{pageId}/review` | PRODUCER | WEB | O / X(사진) / X(글자) 판정 |
 | correctPageText | POST | `/api/v1/pages/{pageId}/texts` | PRODUCER | WEB | 텍스트 정정 (새 버전, 버전 충돌 검사) |
-| listPageTexts | GET | `/api/v1/pages/{pageId}/texts` | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 텍스트 버전 이력 |
+| listPageTexts | GET | `/api/v1/pages/{pageId}/texts` | PRODUCER, ADMIN | WEB | 텍스트 버전 이력 |
 
 ### 제작 (7개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | completeVerification | POST | `/api/v1/projects/{projectId}/verify-complete` | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 |
-| getMetadata | GET | `/api/v1/projects/{projectId}/metadata` | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) |
+| getMetadata | GET | `/api/v1/projects/{projectId}/metadata` | PRODUCER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) |
 | updateMetadata | PUT | `/api/v1/projects/{projectId}/metadata` | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) |
 | buildBook | POST | `/api/v1/projects/{projectId}/build` | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) |
-| approveBook | POST | `/api/v1/projects/{projectId}/final-approve` | FINAL_REVIEWER | WEB | 최종 승인 → 완료 |
-| returnToReview | POST | `/api/v1/projects/{projectId}/return` | FINAL_REVIEWER | WEB | 최종 확인에서 DAISY 검수로 복귀 |
-| exportBook | GET | `/api/v1/projects/{projectId}/export` | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 |
+| approveBook | POST | `/api/v1/projects/{projectId}/final-approve` | PRODUCER | WEB | 최종 승인 → 완료 (주인) |
+| returnToReview | POST | `/api/v1/projects/{projectId}/return` | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) |
+| exportBook | GET | `/api/v1/projects/{projectId}/export` | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 |
 
 ### 공통 (1개)
 
@@ -195,7 +195,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -278,7 +278,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -351,7 +351,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -429,7 +429,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -492,7 +492,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -715,7 +715,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -788,7 +788,7 @@ None
 
 목록 (검색·정렬·진행률)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-006, APP-004, WEB-003
 
@@ -825,7 +825,7 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
-- 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관장(FINAL_REVIEWER)·관리자(ADMIN)는 전체.
+- 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관리자(ADMIN)는 전체.
 - 1차는 단일 기관 운영을 전제로 한다 (여러 기관이 쓰게 되면 소속 기관 기준으로 범위를 좁혀야 함).
 - 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. pages 상태 집계로 계산하며 저장하지 않음.
 - 프로젝트가 없거나 검색 결과가 없으면 404가 아니라 200 + items: [] (WEB-003 '프로젝트가 없는 경우'는 화면에서 안내).
@@ -968,7 +968,7 @@ ProjectJob {
 
 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-006, APP-004, WEB-004
 
@@ -1025,7 +1025,7 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자만 조회 가능 (그 외 403).
+- 주인, 관리자만 조회 가능 (그 외 403).
 - 페이지 상태별 개수, 진행 중인 책 단위 작업(메타데이터·HWP 변환), 최신 메타데이터·완성 파일 정보를 함께 준다.
 - 웹은 이 정보로 지금 어느 검수 화면으로 갈 수 있는지 정한다 (WEB-004).
 - 검수 이어서 진행: pageCounts.PROOF_DONE 또는 CORRECTION_PENDING이 있으면 페이지 목록 API(status 필터, 순번 순)에서 첫 페이지로 이동한다.
@@ -1336,7 +1336,7 @@ PageJob {
 
 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-008, SVR-010, APP-006, WEB-009
 
@@ -1369,7 +1369,7 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
+- 주인, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
 - status로 거르기: 재촬영 목록은 status=RETAKE_REQUESTED (SVR-010), 검수 대기는 status=PROOF_DONE.
 - 실시간 반영(3.2.3, 2초): 웹은 2~3초마다 updatedSince=직전 응답의 serverTime으로 호출해 바뀐 페이지만 받는다.
 - 진행률(progress)은 updatedSince와 관계없이 항상 책 전체 기준.
@@ -1420,7 +1420,7 @@ PageJob {
 
 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-009, APP-007, WEB-009, WEB-010, WEB-011
 
@@ -1465,7 +1465,7 @@ None
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
+- 주인, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
 - 결과가 아직 없으면 해당 텍스트는 null이고 processing에 작업 상태(대기·진행 중·실패)가 담긴다 (SVR-009 결과 미생성 시 처리 상태 안내).
 - prevPageId·nextPageId로 검수 화면에서 앞뒤 페이지로 바로 이동 (WEB-009).
 
@@ -1751,7 +1751,7 @@ PageStatus =
 
 텍스트 버전 이력
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-012, WEB-011
 
@@ -1781,7 +1781,7 @@ None
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 최신 버전부터.
+- 주인, 관리자. 최신 버전부터.
 - 기본은 현재 사진의 버전만. allImages=true면 재촬영 전 사진의 텍스트까지 (imageVersion으로 구분).
 
 ##### Types
@@ -1869,7 +1869,7 @@ ProjectJob {
 
 최신 DAISY 구조 (블록 json)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
@@ -1905,7 +1905,7 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
+- 주인, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
 - 아직 없으면 404가 아니라 200 + status(NOT_STARTED·PROCESSING·FAILED)와 작업 정보 (SVR-014 미생성 시 처리 상태 안내).
 - 블록 종류(MetadataBlock.type)와 필드는 AI 담당과 최종 확정 예정인 초안.
 
@@ -1997,7 +1997,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 METADATA_REVIEW일 때만 (최종 확인 중이면 관장이 먼저 검수 화면으로 되돌려야 함).
+- 주인만. 프로젝트가 METADATA_REVIEW일 때만 (최종 확인 중이면 먼저 검수 화면으로 되돌리기(return)를 해야 함).
 - baseVersion이 최신이 아니면 409 VERSION_CONFLICT + 최신 버전 정보.
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (SVR-014 수정본을 새 버전으로 저장). 기준 버전과 달라진 블록은 서버가 editedByHuman=true로 표시해, 규칙을 다시 돌려도 덮어쓰지 않게 한다 (6.5).
 
@@ -2106,9 +2106,9 @@ ProjectJob {
 
 `POST /api/v1/projects/{projectId}/final-approve`
 
-최종 승인 → 완료
+최종 승인 → 완료 (주인)
 
-- **Auth**: FINAL_REVIEWER
+- **Auth**: PRODUCER
 - **Client**: WEB
 - **Requirements**: SVR-015, WEB-013
 
@@ -2172,8 +2172,8 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 관장(FINAL_REVIEWER)만. 프로젝트가 FINAL_REVIEW일 때만.
-- bookFileVersion은 관장이 미리보기로 확인한 완성 파일 버전. 최신 파일과 다르면 409 BOOK_FILE_CHANGED (확인하지 않은 파일을 승인하는 일 방지).
+- 주인(제작 담당자)만. 프로젝트가 FINAL_REVIEW일 때만. 1차는 기관 담당자 한 명이 제작과 최종 승인을 모두 맡는다 (사람별 업무 배정은 이후 과제).
+- bookFileVersion은 제작 담당자가 미리보기로 확인한 완성 파일 버전. 최신 파일과 다르면 409 BOOK_FILE_CHANGED (확인하지 않은 파일을 승인하는 일 방지).
 - 승인자·시각을 기록하고 COMPLETED로 변경 (SVR-015, WEB-013 최종 완료). 이후 내보내기 가능.
 
 ##### Types
@@ -2205,9 +2205,9 @@ ProjectJob {
 
 `POST /api/v1/projects/{projectId}/return`
 
-최종 확인에서 DAISY 검수로 복귀
+최종 확인에서 DAISY 검수로 복귀 (주인)
 
-- **Auth**: FINAL_REVIEWER
+- **Auth**: PRODUCER
 - **Client**: WEB
 - **Requirements**: WEB-013
 
@@ -2218,11 +2218,7 @@ ProjectJob {
 None
 
 ##### Body
-```json
-{
-  "reason": string,  // max 500
-}
-```
+None
 
 ##### Success Response
 **200** 되돌림 완료
@@ -2263,15 +2259,14 @@ None
 ##### Error Response
 | Status | Code | 설명 |
 | --- | --- | --- |
-| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 관장만. 프로젝트가 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
-- reason은 제작 담당자에게 검수 요청 메일로 전달 (SVR-017). DB에는 저장하지 않는다.
+- 주인(제작 담당자)만. 프로젝트가 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
+- 최종 확인 중 고칠 곳을 발견했을 때 쓴다. 요청 본문은 없다 (같은 사람이 고치므로 사유 메일을 보내지 않음).
 - 제작 담당자는 DAISY 구조를 고친 뒤 다시 HWP 변환을 요청한다.
 
 ##### Types
@@ -2305,7 +2300,7 @@ ProjectJob {
 
 완성 파일 다운로드 URL + 다운로드 기록
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-016, WEB-006
 
@@ -2340,7 +2335,7 @@ None
 | 409 | NOT_COMPLETED | 최종 승인이 끝나지 않은 도서입니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 프로젝트가 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 프로젝트 안내).
+- 주인, 관리자. 프로젝트가 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 프로젝트 안내).
 - 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고, 다운로드 기록(export_logs)을 남긴다.
 - 파일이 없으면 404 BOOK_FILE_NOT_FOUND (SVR-016 파일 없음 안내).
 
@@ -2444,7 +2439,7 @@ AdminUser {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,
@@ -2475,7 +2470,7 @@ None
 ##### Body
 ```json
 {
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN",
+  "role": "PRODUCER" | "ADMIN",
   "org": string,  // max 100
 }
 ```
@@ -2489,7 +2484,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,
@@ -2511,7 +2506,7 @@ None
 ##### Memo
 - 관리자만. 승인 대기(PENDING) 사용자만 (이미 처리됐으면 409 ALREADY_PROCESSED, SVR-005 이미 처리된 사용자는 변경 없음).
 - 관리자 여럿이 동시에 승인·반려해도 하나만 반영되고 결과 메일도 한 번만 보낸다 (나머지는 409 ALREADY_PROCESSED).
-- 역할(제작 담당자·관장·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
+- 역할(제작 담당자·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
 
 ---
 
@@ -2547,7 +2542,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,

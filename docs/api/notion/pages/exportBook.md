@@ -4,7 +4,7 @@
 
 완성 파일 다운로드 URL + 다운로드 기록
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-016, WEB-006
 
@@ -39,6 +39,6 @@ None
 | 409 | NOT_COMPLETED | 최종 승인이 끝나지 않은 도서입니다 |
 
 ## Memo
-- 주인, 관장, 관리자. 프로젝트가 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 프로젝트 안내).
+- 주인, 관리자. 프로젝트가 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 프로젝트 안내).
 - 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고, 다운로드 기록(export_logs)을 남긴다.
 - 파일이 없으면 404 BOOK_FILE_NOT_FOUND (SVR-016 파일 없음 안내).

@@ -94,10 +94,10 @@ class AuthenticationTest {
     @Test
     void 역할이_맞지_않으면_403_FORBIDDEN() {
         String producer = jwtProvider.issueAccessToken(TestUsers.insert(jdbc, ApprovalStatus.APPROVED, UserRole.PRODUCER));
-        String reviewer = jwtProvider.issueAccessToken(TestUsers.insert(jdbc, ApprovalStatus.APPROVED, UserRole.FINAL_REVIEWER));
+        String admin = jwtProvider.issueAccessToken(TestUsers.insert(jdbc, ApprovalStatus.APPROVED, UserRole.ADMIN));
 
         assertThat(api.get(PRODUCER_ONLY, producer).statusCode()).isEqualTo(200);
-        assertError(api.get(PRODUCER_ONLY, reviewer), 403, "FORBIDDEN");
+        assertError(api.get(PRODUCER_ONLY, admin), 403, "FORBIDDEN");
     }
 
     @Test

@@ -6,7 +6,7 @@ CREATE TABLE `users` (
 	`email`	VARCHAR(255)	NOT NULL	COMMENT '소문자로 저장 (앞뒤 공백 제거)',
 	`org`	VARCHAR(100)	NULL	COMMENT '소속 기관 (SVR-005)',
 	`approval_status`	VARCHAR(30)	NOT NULL	DEFAULT 'PENDING'	COMMENT '[PENDING|APPROVED|REJECTED]',
-	`role`	VARCHAR(30)	NULL	COMMENT '[PRODUCER|FINAL_REVIEWER|ADMIN] 승인 시 관리자가 지정. 미승인이면 null',
+	`role`	VARCHAR(30)	NULL	COMMENT '[PRODUCER|ADMIN] 승인 시 관리자가 지정. 미승인이면 null',
 	`processed_by`	BIGINT	NULL	COMMENT '승인 또는 반려한 관리자',
 	`processed_at`	DATETIME	NULL	COMMENT '승인 또는 반려 시각',
 	`reject_reason`	VARCHAR(255)	NULL,
