@@ -110,6 +110,90 @@ public class FakeWorker {
         return Boolean.TRUE.equals(done);
     }
 
+    /** 기본 메타데이터: 쪽 표시 1개, 확인이 필요한 본문 1개, 서지의 발행일은 확인 필요 */
+    public static final String SAMPLE_METADATA = """
+            {"biblio": {"title": "어린 왕자", "author": "생텍쥐페리", "publisher": "열린책들", "publishedDate": null,
+                        "producedYear": 2026, "producer": "강서점자도서관", "needsCheck": ["publishedDate"]},
+             "blocks": [
+               {"id": "b1", "type": "page_mark", "level": null, "text": null, "pageNo": "1", "blank": false, "value": null,
+                "needsCheck": false, "editedByHuman": false},
+               {"id": "b2", "type": "paragraph", "level": null, "text": "여섯 살 적에", "pageNo": null, "blank": false,
+                "value": null, "needsCheck": true, "editedByHuman": false}
+             ]}
+            """;
+
+    /**
+     * 메타데이터 완료: metadata/v{n}.json 저장 → metadata_versions(RULE) → 프로젝트 METADATA_REVIEW → 작업 DONE (한 트랜잭션).
+     * 잠금 순서: projects → jobs
+     */
+    public boolean completeMetadata(Claimed job, String documentJson) {
+        Boolean done = tx.execute(status -> {
+            jdbc.queryForMap("SELECT id FROM projects WHERE id = ? FOR UPDATE", job.projectId());
+            if (!lockMine(job)) {
+                status.setRollbackOnly();
+                return false;
+            }
+            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM metadata_versions WHERE project_id = ?",
+                    Integer.class, job.projectId());
+            String key = "projects/" + job.projectId() + "/metadata/v" + version + ".json";
+            s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("application/json"),
+                    RequestBody.fromString(documentJson, StandardCharsets.UTF_8));
+            jdbc.update("""
+                    INSERT INTO metadata_versions (project_id, version, source, s3_key, job_id, created_at)
+                    VALUES (?, ?, 'RULE', ?, ?, UTC_TIMESTAMP())
+                    """, job.projectId(), version, key, job.jobId());
+            jdbc.update("UPDATE projects SET status = 'METADATA_REVIEW' WHERE id = ? AND status = 'METADATA_RUNNING'", job.projectId());
+            finish(job, key);
+            return true;
+        });
+        return Boolean.TRUE.equals(done);
+    }
+
+    /**
+     * HWP 변환 완료: books/v{n}.hwpx 저장 → book_files → 프로젝트 FINAL_REVIEW → 변환 완료 알림 행(BUILD_DONE, PENDING) → 작업 DONE.
+     * 메일은 서버(WorkerMailRelay)가 가져가 보낸다
+     */
+    public boolean completeHwp(Claimed job) {
+        Boolean done = tx.execute(status -> {
+            Map<String, Object> project = jdbc.queryForMap("SELECT id, owner_id FROM projects WHERE id = ? FOR UPDATE", job.projectId());
+            if (!lockMine(job)) {
+                status.setRollbackOnly();
+                return false;
+            }
+            long metadataVersionId = jdbc.queryForObject(
+                    "SELECT CAST(JSON_EXTRACT(payload, '$.metadataVersionId') AS UNSIGNED) FROM jobs WHERE id = ?", Long.class, job.jobId());
+            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM book_files WHERE project_id = ?",
+                    Integer.class, job.projectId());
+            String key = "projects/" + job.projectId() + "/books/v" + version + ".hwpx";
+            s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("application/octet-stream"),
+                    RequestBody.fromString("PK fake hwpx v" + version, StandardCharsets.UTF_8));
+            jdbc.update("""
+                    INSERT INTO book_files (project_id, version, metadata_version_id, format, s3_key, job_id, created_at)
+                    VALUES (?, ?, ?, 'HWPX', ?, ?, UTC_TIMESTAMP())
+                    """, job.projectId(), version, metadataVersionId, key, job.jobId());
+            jdbc.update("UPDATE projects SET status = 'FINAL_REVIEW' WHERE id = ? AND status = 'CONVERTING'", job.projectId());
+            long ownerId = ((Number) project.get("owner_id")).longValue();
+            jdbc.update("""
+                    INSERT INTO notification_logs (type, user_id, email, project_id, status)
+                    SELECT 'BUILD_DONE', id, email, ?, 'PENDING' FROM users WHERE id = ?
+                    """, job.projectId(), ownerId);
+            finish(job, key);
+            return true;
+        });
+        return Boolean.TRUE.equals(done);
+    }
+
+    private void finish(Claimed job, String resultKey) {
+        jdbc.update("""
+                UPDATE job_attempts SET result = 'SUCCESS', finished_at = UTC_TIMESTAMP()
+                WHERE job_id = ? AND attempt_no = ?
+                """, job.jobId(), job.attemptNo());
+        jdbc.update("""
+                UPDATE jobs SET status = 'DONE', finished_at = UTC_TIMESTAMP(), result_key = ?
+                WHERE id = ? AND status = 'RUNNING' AND worker_id = ? AND attempts = ?
+                """, resultKey, job.jobId(), workerId, job.attemptNo());
+    }
+
     /** 대기 중인 OCR·교열을 모두 처리한다 (페이지 n쪽이면 "본문 n" 같은 문구) */
     public int processAllPageJobs() {
         int processed = 0;

@@ -182,6 +182,33 @@ public class JobRepository {
                 """, Map.of("id", jobId, "now", nowUtc));
     }
 
+    // ───────── 관리자 재처리 ─────────
+
+    /** 재처리 전에 작업을 잠그고 지금 상태를 읽는다 (프로젝트·페이지 행을 먼저 잠근 다음에) */
+    public Optional<JobTarget> lockForRetry(long jobId) {
+        List<JobTarget> rows = jdbc.query("""
+                SELECT id, type, project_id, page_id, image_id, status FROM jobs WHERE id = :id FOR UPDATE
+                """, Map.of("id", jobId), (rs, i) -> new JobTarget(rs.getLong("id"), JobType.valueOf(rs.getString("type")),
+                rs.getLong("project_id"), rs.getObject("page_id", Long.class), rs.getObject("image_id", Long.class)));
+        return rows.stream().findFirst();
+    }
+
+    public JobStatus statusOf(long jobId) {
+        return JobStatus.valueOf(jdbc.queryForObject("SELECT status FROM jobs WHERE id = :id", Map.of("id", jobId), String.class));
+    }
+
+    /**
+     * FAILED → PENDING. attempts는 그대로 두고 max_attempts = attempts + 3 (시도 번호가 이어져 job_attempts가 겹치지 않음).
+     * 같은 대상의 대기·진행 중 작업이 있으면 active_key UNIQUE에 걸려 DuplicateKeyException.
+     */
+    public int requeueFailed(long jobId, LocalDateTime nowUtc) {
+        return jdbc.update("""
+                UPDATE jobs SET status = 'PENDING', max_attempts = attempts + 3, available_at = :now,
+                                worker_id = NULL, locked_at = NULL, heartbeat_at = NULL, finished_at = NULL
+                WHERE id = :id AND status = 'FAILED'
+                """, Map.of("id", jobId, "now", nowUtc));
+    }
+
     /** 작업 요약 (화면 표시용) */
     public record JobSummary(JobType type, JobStatus status, String lastError) {
     }

@@ -28,6 +28,9 @@ public interface StorageService {
     /** 내려받기용 presigned URL (5분 유효). 응답의 coverUrl, thumbUrl 등에 쓴다 */
     PresignedUrl presignGet(String key);
 
+    /** 내려받기용 presigned URL (5분 유효). 브라우저가 fileName(한글 가능)으로 저장하도록 Content-Disposition을 붙인다 */
+    PresignedUrl presignDownload(String key, String fileName);
+
     /** url과 만료 시각(서울 시간) */
     record PresignedUrl(String url, OffsetDateTime expiresAt) {
     }

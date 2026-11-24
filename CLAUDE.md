@@ -150,6 +150,7 @@ com.dayseye.server
 - 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 3단계에서 추가: IP 요청 제한은 컨트롤러 메서드에 `@RateLimited("이름")`, 비밀번호 확인·연속 실패 잠금은 `PasswordChecker`(행을 FOR UPDATE로 잠근 뒤 호출), 실패 기록을 남기고 오류로 끝내야 하는 메서드는 `@Transactional(noRollbackFor = BusinessException.class)`, 내 정보 응답은 `UserService.toMe(user)`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기), 계정은 `TestAccounts`(가입 API로 생성, 승인은 DB로), 명세 대조는 `ApiSpecConformanceTest`(구현한 API의 경로·상태 코드·필드 이름을 openapi.yaml과 자동 비교). 4단계에서 추가: 명세에 `additionalProperties: false`인 요청 DTO는 `@RejectUnknownFields`, PATCH는 `JsonNode`로 받아 직접 검사(예: `ProjectUpdate.parse`, Swagger 모양은 `@io.swagger...RequestBody(schema=...)`), 업로드 이미지는 `ImageFile.from(multipartFile)`(확장자+매직 바이트), 검색어는 `LikePattern.contains(q)`(이스케이프 문자 `!`), 아직 엔티티가 없는 테이블(pages·jobs·metadata_versions·book_files) 조회·취소는 각 도메인의 `*QueryRepository`(JDBC). 엔티티는 해당 단계에서 만든다
 - 3~5단계: SEQ_DUPLICATE는 프로젝트 행을 잠근 채 순번을 먼저 확인하므로 같은 트랜잭션에서 기존 페이지 정보를 읽는다 (잠금 없이 INSERT 충돌로 판단할 때만 롤백 뒤 새 트랜잭션에서 읽어야 함). 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
 - 5단계에서 추가: 페이지·검수 API의 대상 찾기·권한·잠금은 `PageAccess`(잠그기 전에 엔티티를 읽어 두지 않는다. 읽어 두면 FOR UPDATE로 다시 읽어도 예전 값이 남음), 응답 조립은 `PageViews`, 409에 최신본을 담을 때는 `ConflictWithLatestException`, 작업 등록·취소는 `JobService`(원인 저장과 같은 트랜잭션, 같은 대상 중복은 409 JOB_IN_PROGRESS), 작업 표는 워커와 같이 쓰므로 엔티티 없이 `JobRepository`(JDBC), DB 시각은 `DbTime`. JPA로 바꾼 뒤 JDBC로 세거나 등록하기 전에는 flush. 테스트: 복구 스케줄러는 꺼져 있으니 `JobRecoveryScheduler.recoverOnce()`를 직접 부르고, 워커 흉내는 `FakeWorker`(같은 DB를 쓰는 테스트끼리 섞이지 않게 프로젝트 id로 범위 지정), 실제 사진·업로드는 `TestPages`
+- 6단계에서 추가: 오류 응답에 추가 필드(blocking 등)는 `DetailedBusinessException`, 단계 API 응답의 프로젝트 상세는 `ProjectService.detail(project)`, 다운로드 URL에 파일 이름은 `StorageService.presignDownload(key, fileName)`, 워커가 남긴 BUILD_DONE은 `WorkerMailRelay`(복구 스케줄러가 같이 부름, 테스트는 `relayPending()` 직접), 관리자 작업 조회는 `AdminJobRepository`(삭제된 프로젝트 제외). 임시 워커는 `completeMetadata`·`completeHwp`까지
 
 ## DB 규칙 (Flyway `V1__init.sql`)
 
@@ -173,7 +174,7 @@ com.dayseye.server
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
 | 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
 
-지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5단계 완료). 한 단계씩 완료 기준을 확인하고 넘어간다.
+지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료: 소셜 로그인 2개 외 36개). 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
 
 ## 각 단계에서 하는 검증
 

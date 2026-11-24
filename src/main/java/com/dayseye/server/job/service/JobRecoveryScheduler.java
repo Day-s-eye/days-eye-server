@@ -4,6 +4,7 @@ import com.dayseye.server.common.util.DbTime;
 import com.dayseye.server.job.repository.JobRepository;
 import com.dayseye.server.job.repository.JobRepository.JobTarget;
 import com.dayseye.server.job.service.JobRecoveryService.FailedJob;
+import com.dayseye.server.notification.service.WorkerMailRelay;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
  * 작업 큐 복구 스케줄러 (서버 1대에서만 돈다. 30초마다):
  * 1) 하트비트가 끊긴 RUNNING 작업 → PENDING (워커가 죽었거나 멈춤)
  * 2) 시도 횟수를 다 쓴 PENDING 작업 → FAILED + 후처리, 프로젝트별로 묶어 실패 메일
+ * 3) 워커가 남긴 변환 완료 메일(BUILD_DONE) 발송 (WorkerMailRelay)
  * 시각 비교는 DB 시각으로 한다 (워커도 DB의 NOW()로 heartbeat_at을 쓴다).
  */
 @Slf4j
@@ -28,6 +30,7 @@ public class JobRecoveryScheduler {
     private final JobRepository jobRepository;
     private final JobRecoveryService recoveryService;
     private final JobFailureNotifier failureNotifier;
+    private final WorkerMailRelay workerMailRelay;
     private final JobProperties properties;
     private final DbTime dbTime;
 
@@ -40,6 +43,11 @@ public class JobRecoveryScheduler {
             recoverOnce();
         } catch (RuntimeException e) {
             log.error("작업 복구 스케줄러 실패", e);
+        }
+        try {
+            workerMailRelay.relayPending();
+        } catch (RuntimeException e) {
+            log.error("워커 메일 발송 실패", e);
         }
     }
 
