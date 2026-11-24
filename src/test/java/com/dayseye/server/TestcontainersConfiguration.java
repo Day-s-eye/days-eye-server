@@ -38,7 +38,7 @@ public class TestcontainersConfiguration {
                 .waitingFor(Wait.forHttp("/health").forPort(9000));
     }
 
-    /** 컨테이너가 뜬 뒤의 주소를 설정에 넣는다. 메일 재시도 간격은 테스트가 빨리 끝나도록 짧게 */
+    /** 컨테이너가 뜬 뒤의 주소를 설정에 넣는다. 메일 재시도 간격은 테스트가 빨리 끝나도록 짧게, 복구 스케줄러는 끔 */
     @Bean
     DynamicPropertyRegistrar testProperties(@Qualifier("rustfsContainer") GenericContainer<?> rustfs) {
         return registry -> {
@@ -47,6 +47,8 @@ public class TestcontainersConfiguration {
             registry.add("app.storage.secret-key", () -> S3_SECRET_KEY);
             registry.add("app.storage.bucket", () -> S3_BUCKET);
             registry.add("app.mail.retry-backoff", () -> "10ms");
+            // 복구 스케줄러가 테스트 도중 끼어들지 않도록 끄고, 테스트에서 recoverOnce()를 직접 부른다
+            registry.add("app.jobs.recovery-enabled", () -> "false");
         };
     }
 }

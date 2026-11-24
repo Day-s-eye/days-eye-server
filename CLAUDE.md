@@ -13,6 +13,7 @@
 | `docs/infra/인프라_변경_정리.md` | 운영 환경 (EC2 docker compose, RDS, S3, CloudFront) | 설정 파일·compose 작성 시 참고 |
 | `docs/infra/배포_가이드.md`, `deploy/` | AWS 콘솔에서 만드는 순서·설정값, EC2 설치·배포·되돌리기·상태 확인 스크립트 | 운영 설정(.env 이름, CloudFront 헤더 등)을 바꾸면 가이드도 같이 고친다 |
 | `docs/review/` | 명세 검수 보고서와 처리 현황 | 5단계 이후에 정할 항목. 해당 단계 시작 전에 다시 본다 |
+| `docs/worker/작업_큐_계약.md` | 서버 ↔ AI 워커 작업 큐 규칙 (선점·하트비트·완료·실패 보고 SQL, 결과 형식) | AI 팀에 공유. 작업 큐 코드를 바꾸면 같이 고친다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
 상세설계서(PDF, 저장소 밖)와 저장소 문서가 다르면 **저장소 문서가 최신**이다 (2026-11-04 팀 합의, 차이 목록은 인프라 문서 6절).
@@ -71,7 +72,7 @@ com.dayseye.server
 12. 작업 등록은 **원인이 된 저장과 같은 트랜잭션**에서 (`jobs` INSERT). 워커용 API는 없다 (워커는 DB 직접 접근)
 13. 로그는 요청마다 요청 ID(MDC)를 붙인 JSON 형식
 
-## 상태 전이 (각 API description과 ERD Note에서 모은 것. 워커·스케줄러 부분은 5단계에서 확정)
+## 상태 전이 (각 API description과 ERD Note에서 모은 것. 워커·스케줄러 부분은 2026-11-18 확정, 워커 규칙은 `docs/worker/작업_큐_계약.md`)
 
 프로젝트 (`projects.status`)
 
@@ -93,7 +94,8 @@ com.dayseye.server
 | --- | --- | --- | --- |
 | (업로드) | UPLOADED | API uploadPage | 사진 v1 저장, OCR 작업 등록 (같은 트랜잭션) |
 | UPLOADED | OCR_DONE | 워커 | OCR 성공, 교열 작업 등록 |
-| OCR_DONE | PROOF_DONE | 워커 | 교열 성공 (반복 실패 시 OCR 결과를 넘기고 proof_skipped=true) |
+| OCR_DONE | PROOF_DONE | 워커 | 교열 성공 |
+| OCR_DONE | PROOF_DONE | 스케줄러 | 교열 작업 FAILED 확정 시 OCR 결과를 넘기고 proof_skipped=true (메일 없음) |
 | PROOF_DONE, VERIFIED | VERIFIED / RETAKE_REQUESTED / CORRECTION_PENDING | API reviewPage | 판정 O / X_PHOTO / X_TEXT (VERIFIED는 판정 변경) |
 | CORRECTION_PENDING | PROOF_DONE | API correctPageText | HUMAN 텍스트 저장 (PROOF_DONE에서 정정하면 상태 그대로) |
 | 모든 상태 | UPLOADED | API replacePageImage | 재촬영. 진행 중 작업 CANCELED, 판정 초기화, OCR 재등록 |
@@ -106,7 +108,7 @@ com.dayseye.server
 | PENDING | RUNNING | 워커 | 선점 (attempts+1, job_attempts 1행) |
 | RUNNING | DONE | 워커 | 완료 보고 (아직 자기 작업일 때만) |
 | RUNNING | PENDING | 워커 / 스케줄러 | 실패 보고(available_at 뒤로) / 하트비트 끊김 복구 |
-| PENDING | FAILED | 스케줄러 | attempts >= max_attempts. 후처리(프로젝트 상태 복귀, 알림) |
+| PENDING | FAILED | 스케줄러 | attempts >= max_attempts. 후처리(교열 건너뜀, 변환 실패는 프로젝트 복귀, 페이지 updated_at 갱신, 프로젝트별 실패 메일 1통) |
 | PENDING, RUNNING | CANCELED | API deleteProject, replacePageImage | 열린 job_attempts도 CANCELED로 닫음 |
 | FAILED | PENDING | API retryJob (관리자) | 대상이 아직 그 작업을 기다릴 때, attempts 0으로 |
 
@@ -129,6 +131,15 @@ com.dayseye.server
 - 작업 재처리(retryJob): attempts는 그대로, `max_attempts = attempts + 3` (0으로 초기화하면 job_attempts 중복으로 큐가 멈춤)
 - Swagger: `/api/swagger-ui.html`, `/api/v3/api-docs` (운영에서도 CloudFront `/api/*`로 접근)
 
+## 확정된 구현 결정 (2026-11-18, 5단계 시작 시)
+
+- 워커 완료 보고: 선점 때 attempts+1이 시도 번호. 하트비트·완료·실패 보고는 `status='RUNNING' AND worker_id=? AND attempts=시도 번호`일 때만 반영(늦게 온 보고는 버림). 결과 저장·상태 변경·다음 작업 등록·DONE은 한 트랜잭션, 잠금은 pages → jobs. 워커는 FAILED로 바꾸지 않고 스케줄러가 확정한다. 전문은 `docs/worker/작업_큐_계약.md`
+- 변환 완료(BUILD_DONE) 메일: 워커가 완료 트랜잭션에서 `notification_logs`에 PENDING 행만 남기고 서버가 주기적으로 가져가 보낸다(6단계). 작업 실패(JOB_FAILED) 메일은 서버 스케줄러가 보내며 받는 사람은 프로젝트 주인 + 승인된 관리자, 스케줄러 한 번에 프로젝트당 1통
+- 글자가 없는 쪽(그림·빈 면)은 빈 텍스트 허용 (정정 content minLength 0)
+- 삭제된 프로젝트의 작업은 재처리 불가(404), 관리자 통계에서 제외 (6단계)
+- 폴링(updatedSince)은 serverTime을 DB 시각으로 주고 10초 겹쳐서 돌려준다 (커밋이 늦게 끝난 변경을 놓치지 않게)
+- 썸네일은 서버가 만든다 (jpg, 긴 변 480px). 머리에서 크기만 먼저 읽어 1억 화소 초과는 400, 줄여 가며 읽어 메모리를 적게 쓴다. 원본 키는 올린 형식의 확장자(`original.jpg|png`)
+
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 
 - 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
@@ -137,7 +148,8 @@ com.dayseye.server
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
 - 2단계에서 만든 공통 모듈 쓰는 법: 규칙 위반은 `throw new BusinessException(ErrorCode.X)`, 로그인 사용자는 `@AuthenticationPrincipal AuthUser`, 역할은 `@PreAuthorize("hasRole('PRODUCER')")`, 파일은 `StorageService`, 메일은 `NotificationService.send(...)`(트랜잭션 안에서 부르면 커밋 뒤 발송), 시각은 `UtcTime`. 3단계에서 추가: IP 요청 제한은 컨트롤러 메서드에 `@RateLimited("이름")`, 비밀번호 확인·연속 실패 잠금은 `PasswordChecker`(행을 FOR UPDATE로 잠근 뒤 호출), 실패 기록을 남기고 오류로 끝내야 하는 메서드는 `@Transactional(noRollbackFor = BusinessException.class)`, 내 정보 응답은 `UserService.toMe(user)`. 테스트 전용 API는 `src/test`의 TestSupportController(`/api/v1/test-support/*`), 통합 테스트는 `@IntegrationTest`(MySQL·RustFS 컨테이너, 가짜 메일 발송기), 계정은 `TestAccounts`(가입 API로 생성, 승인은 DB로), 명세 대조는 `ApiSpecConformanceTest`(구현한 API의 경로·상태 코드·필드 이름을 openapi.yaml과 자동 비교). 4단계에서 추가: 명세에 `additionalProperties: false`인 요청 DTO는 `@RejectUnknownFields`, PATCH는 `JsonNode`로 받아 직접 검사(예: `ProjectUpdate.parse`, Swagger 모양은 `@io.swagger...RequestBody(schema=...)`), 업로드 이미지는 `ImageFile.from(multipartFile)`(확장자+매직 바이트), 검색어는 `LikePattern.contains(q)`(이스케이프 문자 `!`), 아직 엔티티가 없는 테이블(pages·jobs·metadata_versions·book_files) 조회·취소는 각 도메인의 `*QueryRepository`(JDBC). 엔티티는 해당 단계에서 만든다
-- 3~5단계: SEQ_DUPLICATE의 기존 페이지 정보는 롤백 뒤 새 트랜잭션에서 읽는다. 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
+- 3~5단계: SEQ_DUPLICATE는 프로젝트 행을 잠근 채 순번을 먼저 확인하므로 같은 트랜잭션에서 기존 페이지 정보를 읽는다 (잠금 없이 INSERT 충돌로 판단할 때만 롤백 뒤 새 트랜잭션에서 읽어야 함). 앱·웹에 토큰 재발급은 한 번에 하나만(single-flight) 보내라고 공유
+- 5단계에서 추가: 페이지·검수 API의 대상 찾기·권한·잠금은 `PageAccess`(잠그기 전에 엔티티를 읽어 두지 않는다. 읽어 두면 FOR UPDATE로 다시 읽어도 예전 값이 남음), 응답 조립은 `PageViews`, 409에 최신본을 담을 때는 `ConflictWithLatestException`, 작업 등록·취소는 `JobService`(원인 저장과 같은 트랜잭션, 같은 대상 중복은 409 JOB_IN_PROGRESS), 작업 표는 워커와 같이 쓰므로 엔티티 없이 `JobRepository`(JDBC), DB 시각은 `DbTime`. JPA로 바꾼 뒤 JDBC로 세거나 등록하기 전에는 flush. 테스트: 복구 스케줄러는 꺼져 있으니 `JobRecoveryScheduler.recoverOnce()`를 직접 부르고, 워커 흉내는 `FakeWorker`(같은 DB를 쓰는 테스트끼리 섞이지 않게 프로젝트 id로 범위 지정), 실제 사진·업로드는 `TestPages`
 
 ## DB 규칙 (Flyway `V1__init.sql`)
 
@@ -161,7 +173,7 @@ com.dayseye.server
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
 | 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
 
-지금 범위는 **1~4단계**다. 5단계부터는 사용자가 따로 지시할 때 시작한다.
+지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5단계 완료). 한 단계씩 완료 기준을 확인하고 넘어간다.
 
 ## 각 단계에서 하는 검증
 

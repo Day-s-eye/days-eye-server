@@ -23,6 +23,13 @@ public final class ApiAssertions {
         return body;
     }
 
+    /** 400 등에서 fields에 그 항목이 들어 있는지까지 확인한다 */
+    public static JsonNode assertFieldError(HttpResponse<String> response, String code, String field) {
+        JsonNode body = assertError(response, 400, code);
+        assertThat(body.get("fields").valueStream().map(f -> f.get("field").asString()).toList()).as(response.body()).contains(field);
+        return body;
+    }
+
     /** 조건이 맞을 때까지 최대 10초 기다린다 (메일은 커밋 뒤 다른 스레드에서 나간다) */
     public static void eventually(BooleanSupplier condition) {
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();

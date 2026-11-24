@@ -1,0 +1,187 @@
+package com.dayseye.server.support;
+
+import com.dayseye.server.TestcontainersConfiguration;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+
+/**
+ * 임시 워커: AI 워커(Python, 별도 저장소)가 지킬 작업 큐 계약(docs/worker/작업_큐_계약.md)을 그대로 따른다.
+ * 실제 OCR·교열 대신 정해진 문구를 결과로 쓴다. 5단계 흐름 확인과 계약 테스트에 쓴다.
+ *
+ * 계약 요약
+ * - 선점: 대기 작업 하나를 FOR UPDATE SKIP LOCKED로 잡아 RUNNING, attempts+1, job_attempts 1행 (attempt_no = 새 attempts)
+ * - 하트비트·완료·실패 보고는 모두 "status=RUNNING AND worker_id=나 AND attempts=선점한 번호"일 때만 반영 (아니면 버림)
+ * - 완료 보고는 결과 저장·페이지 상태·다음 작업 등록·작업 DONE을 한 트랜잭션에서. 잠금 순서는 pages → jobs
+ * - DB 시각은 UTC (UTC_TIMESTAMP())
+ */
+public class FakeWorker {
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
+    private final S3Client s3;
+    private final String workerId;
+    private final long projectId;
+
+    /**
+     * @param projectId 테스트끼리 같은 DB를 쓰므로 이 프로젝트의 작업만 가져간다 (실제 워커에는 없는 조건)
+     */
+    public FakeWorker(JdbcTemplate jdbc, TransactionTemplate tx, S3Client s3, String workerId, long projectId) {
+        this.jdbc = jdbc;
+        this.tx = tx;
+        this.s3 = s3;
+        this.workerId = workerId;
+        this.projectId = projectId;
+    }
+
+    /** 선점한 작업. attemptNo는 완료·실패 보고 때 내 작업인지 확인하는 번호 */
+    public record Claimed(long jobId, long projectId, Long pageId, Long imageId, int attemptNo) {
+    }
+
+    /** 가장 오래된 대기 작업 하나를 선점한다 */
+    public Optional<Claimed> claim(String type) {
+        return Optional.ofNullable(tx.execute(status -> {
+            List<Map<String, Object>> rows = jdbc.queryForList("""
+                    SELECT id, project_id, page_id, image_id, attempts FROM jobs
+                    WHERE type = ? AND status = 'PENDING' AND attempts < max_attempts AND available_at <= UTC_TIMESTAMP()
+                      AND project_id = ?
+                    ORDER BY created_at, id LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                    """, type, projectId);
+            if (rows.isEmpty()) {
+                return null;
+            }
+            Map<String, Object> row = rows.getFirst();
+            long id = ((Number) row.get("id")).longValue();
+            int attemptNo = ((Number) row.get("attempts")).intValue() + 1;
+            jdbc.update("""
+                    UPDATE jobs SET status = 'RUNNING', attempts = attempts + 1, worker_id = ?,
+                                    locked_at = UTC_TIMESTAMP(), heartbeat_at = UTC_TIMESTAMP(),
+                                    started_at = COALESCE(started_at, UTC_TIMESTAMP())
+                    WHERE id = ?
+                    """, workerId, id);
+            jdbc.update("INSERT INTO job_attempts (job_id, attempt_no, worker_id, started_at) VALUES (?, ?, ?, UTC_TIMESTAMP())",
+                    id, attemptNo, workerId);
+            return new Claimed(id, ((Number) row.get("project_id")).longValue(), toLong(row.get("page_id")),
+                    toLong(row.get("image_id")), attemptNo);
+        }));
+    }
+
+    /** 하트비트. 0이면 내 작업이 아니게 됨 (취소·재선점) → 하던 일을 멈춘다 */
+    public int heartbeat(Claimed job) {
+        return jdbc.update("""
+                UPDATE jobs SET heartbeat_at = UTC_TIMESTAMP()
+                WHERE id = ? AND status = 'RUNNING' AND worker_id = ? AND attempts = ?
+                """, job.jobId(), workerId, job.attemptNo());
+    }
+
+    /** OCR 완료: OCR 텍스트 저장 → 페이지 OCR_DONE·쪽번호 → 교열 작업 등록 → 작업 DONE (한 트랜잭션). 내 작업이 아니면 false */
+    public boolean completeOcr(Claimed job, String text, String detectedPageNo) {
+        return completePageJob(job, "OCR", text, "0.9500", "OCR_DONE", detectedPageNo, true);
+    }
+
+    /** 교열 완료: 교열 텍스트 저장 → 페이지 PROOF_DONE → 작업 DONE */
+    public boolean completeProofread(Claimed job, String text) {
+        return completePageJob(job, "PROOF", text, "0.9800", "PROOF_DONE", null, false);
+    }
+
+    /** 실패 보고: 시도 이력을 FAILED로 닫고 작업을 대기로 되돌린다 (backoffSeconds 뒤에 다시 선점 가능) */
+    public boolean fail(Claimed job, String error, int backoffSeconds) {
+        Boolean done = tx.execute(status -> {
+            if (!lockMine(job)) {
+                return false;
+            }
+            jdbc.update("""
+                    UPDATE job_attempts SET result = 'FAILED', error_message = ?, finished_at = UTC_TIMESTAMP()
+                    WHERE job_id = ? AND attempt_no = ?
+                    """, error, job.jobId(), job.attemptNo());
+            jdbc.update("""
+                    UPDATE jobs SET status = 'PENDING', worker_id = NULL, locked_at = NULL, heartbeat_at = NULL,
+                                    available_at = UTC_TIMESTAMP() + INTERVAL ? SECOND, last_error = ?
+                    WHERE id = ?
+                    """, backoffSeconds, error, job.jobId());
+            return true;
+        });
+        return Boolean.TRUE.equals(done);
+    }
+
+    /** 대기 중인 OCR·교열을 모두 처리한다 (페이지 n쪽이면 "본문 n" 같은 문구) */
+    public int processAllPageJobs() {
+        int processed = 0;
+        Optional<Claimed> job;
+        while ((job = claim("OCR")).isPresent()) {
+            Claimed c = job.get();
+            completeOcr(c, "OCR 결과 (" + c.pageId() + ")", String.valueOf(seqOf(c.pageId())));
+            processed++;
+        }
+        while ((job = claim("PROOFREAD")).isPresent()) {
+            Claimed c = job.get();
+            completeProofread(c, "교열 결과 (" + c.pageId() + ")");
+            processed++;
+        }
+        return processed;
+    }
+
+    private boolean completePageJob(Claimed job, String kind, String text, String confidence, String nextStatus,
+                                    String detectedPageNo, boolean enqueueProofread) {
+        Boolean done = tx.execute(status -> {
+            // 잠금 순서: pages → jobs (서버 API의 projects → pages → jobs와 같은 방향)
+            Map<String, Object> page = jdbc.queryForMap(
+                    "SELECT id, project_id, current_image_id FROM pages WHERE id = ? FOR UPDATE", job.pageId());
+            if (!lockMine(job) || !job.imageId().equals(toLong(page.get("current_image_id")))) {
+                status.setRollbackOnly();
+                return false;
+            }
+            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM page_texts WHERE page_id = ?",
+                    Integer.class, job.pageId());
+            String key = "projects/" + job.projectId() + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
+            s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("text/markdown; charset=utf-8"),
+                    RequestBody.fromString(text, StandardCharsets.UTF_8));
+            jdbc.update("""
+                    INSERT INTO page_texts (page_id, version, kind, image_id, md_key, confidence, job_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+                    """, job.pageId(), version, kind, job.imageId(), key, new java.math.BigDecimal(confidence), job.jobId());
+            if (detectedPageNo != null) {
+                jdbc.update("UPDATE pages SET status = ?, detected_page_no = ? WHERE id = ?", nextStatus, detectedPageNo, job.pageId());
+            } else {
+                jdbc.update("UPDATE pages SET status = ? WHERE id = ?", nextStatus, job.pageId());
+            }
+            if (enqueueProofread) {
+                jdbc.update("""
+                        INSERT INTO jobs (type, project_id, page_id, image_id, payload)
+                        VALUES ('PROOFREAD', ?, ?, ?, JSON_OBJECT('textVersion', ?))
+                        """, job.projectId(), job.pageId(), job.imageId(), version);
+            }
+            jdbc.update("""
+                    UPDATE job_attempts SET result = 'SUCCESS', finished_at = UTC_TIMESTAMP()
+                    WHERE job_id = ? AND attempt_no = ?
+                    """, job.jobId(), job.attemptNo());
+            jdbc.update("""
+                    UPDATE jobs SET status = 'DONE', finished_at = UTC_TIMESTAMP(), result_key = ?
+                    WHERE id = ? AND status = 'RUNNING' AND worker_id = ? AND attempts = ?
+                    """, key, job.jobId(), workerId, job.attemptNo());
+            return true;
+        });
+        return Boolean.TRUE.equals(done);
+    }
+
+    /** 아직 내 작업인지 확인하며 잠근다 (취소됐거나 다른 시도로 넘어갔으면 false) */
+    private boolean lockMine(Claimed job) {
+        return !jdbc.queryForList("""
+                SELECT id FROM jobs WHERE id = ? AND status = 'RUNNING' AND worker_id = ? AND attempts = ? FOR UPDATE
+                """, Long.class, job.jobId(), workerId, job.attemptNo()).isEmpty();
+    }
+
+    private int seqOf(long pageId) {
+        return jdbc.queryForObject("SELECT seq FROM pages WHERE id = ?", Integer.class, pageId);
+    }
+
+    private static Long toLong(Object value) {
+        return value == null ? null : ((Number) value).longValue();
+    }
+}

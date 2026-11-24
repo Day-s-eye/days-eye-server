@@ -11,30 +11,30 @@
 | 1 | CloudFront 오류 응답이 API 403/404를 index.html로 바꿈 | **반영** (실제 CloudFront 설정은 인프라 구성 때) | 인프라 문서 |
 | 2 | retryJob의 시도 횟수 0 초기화 → job_attempts 중복으로 큐 정지 | **반영**: `max_attempts = attempts + 3` | openapi retryJob, ERD jobs Note |
 | 3 | 프로젝트 행 잠금 기준 없음 | **반영**: 잠금 순서 규칙 (projects → pages → jobs). 보조 방어(선점 SQL의 deleted_at 조인, approveBook 메타데이터 버전 확인)는 5단계 이후 | CLAUDE.md |
-| 4 | 워커 완료 보고 계약 없음 | 5단계 이후 | - |
-| 5 | 작업 최종 실패 뒤 페이지 정지, 빈 면 처리 | 5단계 이후 (content minLength 0 허용 여부 결정 필요) | - |
+| 4 | 워커 완료 보고 계약 없음 | **반영** (2026-11-18): 시도 번호(attempts)까지 확인하는 하트비트·완료·실패 보고, 한 트랜잭션, 잠금 pages → jobs, FAILED 확정은 서버 스케줄러 | docs/worker/작업_큐_계약.md, CLAUDE.md |
+| 5 | 작업 최종 실패 뒤 페이지 정지, 빈 면 처리 | **반영** (2026-11-18): 빈 텍스트 허용(minLength 0). OCR 최종 실패는 페이지 그대로 + 관리자 재처리, 교열 최종 실패는 OCR 결과로 넘김(proof_skipped) | openapi TextCorrectionRequest, 작업_큐_계약 |
 | 6 | 필터 단계 오류 형식, 인증 없는 API의 만료 토큰 | 2단계 구현 때 처리 | CLAUDE.md 구현 주의 |
 | 7 | 모르는 필드, null/미전송, 업로드 크기 | 4단계 구현 때 처리 | CLAUDE.md 구현 주의 |
 | 8 | Hibernate enum validate, MySQL 8 DDL 차이 | 1단계 구현 때 처리 | CLAUDE.md 구현 주의 |
 | 9 | 운영에서 Swagger 접근 불가 | **반영**: `/api/swagger-ui.html`, `/api/v3/api-docs` (2단계에서 화면 파일까지 /api 아래로 오는지 확인) | CLAUDE.md, openapi, README, prompts |
 | 10 | (a) SSM 읽기 권한 없음 (b) BCrypt 해시의 `$` 손상 | (a) **해소**: SSM을 쓰지 않고 EC2 `.env`로 비밀값 주입 (권한 요청 불필요) (b) 1단계 구현 때 처리 | 인프라 문서, CLAUDE.md |
-| 11 | 변경분 폴링 유실 (커밋 지연, 초 단위, 작업만 바뀐 경우) | 5단계 이후 (serverTime을 DB NOW()로, 몇 초 겹치기 + `>=`) | - |
+| 11 | 변경분 폴링 유실 (커밋 지연, 초 단위, 작업만 바뀐 경우) | **반영** (5단계): serverTime은 DB 시각, `updated_at >= updatedSince - 10초`. 작업 실패 시 스케줄러가 pages.updated_at 갱신 | PageService, JobRecoveryService |
 | 12 | presigned URL 만료, S3 CORS, 다운로드 파일 이름 | 4단계(표지)·5단계 이후. S3 CORS가 필요하면 운영진 요청 | - |
 | 13 | 인증 코드 무작위 대입, 메일 한도 소진, 아이디 존재 노출 | **반영**: 이메일별 24시간 10회, IP별 분당 20회(429), 없는 아이디 더미 BCrypt | openapi, ERD email_codes Note, CLAUDE.md |
 | 14 | 리프레시 토큰 회전 + 응답 유실·동시 갱신 | 앱·웹에 single-flight 공유. 서버 유예 창은 하지 않음 | CLAUDE.md 구현 주의 |
-| 15 | BUILD_DONE·JOB_FAILED 메일 보낼 주체 없음 | 5단계 이후 ("재시도 스케줄러 없음" 결정과 함께 재검토) | - |
+| 15 | BUILD_DONE·JOB_FAILED 메일 보낼 주체 없음 | **반영** (2026-11-18): JOB_FAILED는 서버 스케줄러(주인 + 관리자, 프로젝트당 1통). BUILD_DONE은 워커가 notification_logs PENDING만 남기고 서버가 가져가 발송(6단계) | CLAUDE.md, JobFailureNotifier |
 | 16 | 촬영 단계로 되돌릴 수 없음, 메타데이터 결정적 실패 | 5단계 이후 (팀 결정, 새 API 필요 시 승인) | - |
 | 17 | 관장이 승인 전 실제 HWP를 볼 수 없음 | 5단계 이후 (팀 결정) | - |
 | 18 | 주인 단독 모델, 기관 범위 | **반영**: 1차 단일 기관 전제 명시. 주인 이탈은 5단계 이후 | openapi listProjects, CLAUDE.md |
 | 19 | 비밀번호 64자 ↔ BCrypt 72바이트 | **반영**: ASCII 33~126만 허용 (pattern) | openapi Password |
-| 20 | 단계 API 중복 호출·재전송, SEQ_DUPLICATE 읽기 시점 | 해당 단계 구현 때 | CLAUDE.md 구현 주의 (SEQ_DUPLICATE) |
-| 21 | currentJob·processing 선택 규칙 | currentJob은 CLAUDE.md에 정함. processing은 5단계 | CLAUDE.md |
+| 20 | 단계 API 중복 호출·재전송, SEQ_DUPLICATE 읽기 시점 | SEQ_DUPLICATE는 **반영** (프로젝트 행 잠금 후 확인, 같은 트랜잭션에서 읽음). 단계 API는 6단계 | CLAUDE.md 구현 주의 |
+| 21 | currentJob·processing 선택 규칙 | **반영**: processing은 현재 사진의 가장 최근 OCR·교열 작업이 PENDING·RUNNING·FAILED일 때 | CLAUDE.md, PageViews |
 | 22 | book_files S3 키 확장자 고정 vs format HWP | 5단계 이후 | - |
-| 23 | 삭제된 프로젝트의 작업 재처리·집계 | 6단계 전에 정함 | - |
+| 23 | 삭제된 프로젝트의 작업 재처리·집계 | **결정** (2026-11-18): 재처리 404, 통계에서 제외. 구현은 6단계 | CLAUDE.md |
 | 24 | editedByHuman 재실행 경로 없음 | 5단계 이후 | - |
 | 25 | 비밀번호 변경 후 액세스 토큰 30분 잔존 | 명세에 명시함 (현 상태 유지) | openapi changePassword |
 | 26 | 가입 이메일 미검증, 반려자 재신청 불가 | 5단계 이후 (팀 결정) | - |
-| 27 | 4GB EC2, 썸네일 픽셀 상한, seq 상한 | 메모리 상한은 1단계 prod compose, 나머지 5단계 | CLAUDE.md 구현 주의 |
+| 27 | 4GB EC2, 썸네일 픽셀 상한, seq 상한 | 메모리 상한은 prod compose(1GB 서버 기준으로 낮춤), 썸네일은 **반영**(1억 화소 초과 400, 줄여 읽기). seq 상한은 명세 변경이라 사용자 확인 필요 | CLAUDE.md |
 
 ---
 
