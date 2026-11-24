@@ -1,0 +1,159 @@
+package com.dayseye.server.page.service;
+
+import com.dayseye.server.common.storage.StorageService;
+import com.dayseye.server.common.util.UtcTime;
+import com.dayseye.server.job.domain.JobStatus;
+import com.dayseye.server.job.repository.JobRepository;
+import com.dayseye.server.job.repository.JobRepository.JobSummary;
+import com.dayseye.server.page.domain.Page;
+import com.dayseye.server.page.domain.PageImage;
+import com.dayseye.server.page.domain.PageText;
+import com.dayseye.server.page.domain.TextKind;
+import com.dayseye.server.page.dto.PageDetail;
+import com.dayseye.server.page.dto.PageImageInfo;
+import com.dayseye.server.page.dto.PageJob;
+import com.dayseye.server.page.dto.PageSummary;
+import com.dayseye.server.page.dto.TextVersion;
+import com.dayseye.server.page.repository.PageImageRepository;
+import com.dayseye.server.page.repository.PageRepository;
+import com.dayseye.server.page.repository.PageTextRepository;
+import com.dayseye.server.user.domain.User;
+import com.dayseye.server.user.dto.UserRef;
+import com.dayseye.server.user.repository.UserRepository;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+/**
+ * 페이지·텍스트 응답 만들기. 사진은 5분짜리 presigned URL로, 텍스트 본문(md)은 S3에서 읽어 JSON에 그대로 담는다.
+ */
+@Component
+@RequiredArgsConstructor
+public class PageViews {
+
+    /** processing으로 보여 줄 작업 상태 (DONE·CANCELED면 null) */
+    private static final Set<JobStatus> VISIBLE_JOB_STATUSES = EnumSet.of(JobStatus.PENDING, JobStatus.RUNNING, JobStatus.FAILED);
+
+    private final PageRepository pageRepository;
+    private final PageImageRepository pageImageRepository;
+    private final PageTextRepository pageTextRepository;
+    private final JobRepository jobRepository;
+    private final UserRepository userRepository;
+    private final StorageService storage;
+
+    public PageSummary summary(Page page, PageImage image, PageJob processing) {
+        return new PageSummary(page.getId(), page.getSeq(), page.getStatus(), page.getReviewResult(), page.getDetectedPageNo(),
+                page.isProofSkipped(), image.getVersion(), image.getCaptureMode(), storage.presignGet(image.getThumbKey()).url(),
+                processing, UtcTime.toSeoul(page.getUpdatedAt()));
+    }
+
+    /** 페이지 하나 (현재 사진과 처리 중 작업을 읽어서) */
+    public PageSummary summary(Page page) {
+        PageImage image = pageImageRepository.findById(page.getCurrentImageId()).orElseThrow();
+        return summary(page, image, processing(page));
+    }
+
+    /** 여러 페이지 (현재 사진과 작업을 한 번에 읽는다) */
+    public List<PageSummary> summaries(long projectId, List<Page> pages) {
+        if (pages.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, PageImage> images = pageImageRepository.findAllById(pages.stream().map(Page::getCurrentImageId).toList())
+                .stream().collect(Collectors.toMap(PageImage::getId, Function.identity()));
+        Map<Long, JobSummary> jobs = jobRepository.findLatestPageJobs(projectId);
+        return pages.stream()
+                .map(p -> summary(p, images.get(p.getCurrentImageId()), toPageJob(jobs.get(p.getId()))))
+                .toList();
+    }
+
+    public PageDetail detail(Page page) {
+        long imageId = page.getCurrentImageId();
+        PageImage image = pageImageRepository.findById(imageId).orElseThrow();
+        PageText ocr = pageTextRepository.findFirstByPageIdAndImageIdAndKindOrderByVersionDesc(page.getId(), imageId, TextKind.OCR)
+                .orElse(null);
+        PageText proof = pageTextRepository.findFirstByPageIdAndImageIdAndKindOrderByVersionDesc(page.getId(), imageId, TextKind.PROOF)
+                .orElse(null);
+        PageText latest = pageTextRepository.findFirstByPageIdAndImageIdOrderByVersionDesc(page.getId(), imageId).orElse(null);
+
+        Set<Long> userIds = new HashSet<>();
+        userIds.add(image.getUploadedBy());
+        if (page.getReviewedBy() != null) {
+            userIds.add(page.getReviewedBy());
+        }
+        if (latest != null && latest.getCreatedBy() != null) {
+            userIds.add(latest.getCreatedBy());
+        }
+        Map<Long, UserRef> users = userRefs(userIds);
+        Map<Long, Integer> imageVersions = Map.of(image.getId(), image.getVersion());
+
+        PageImageInfo imageInfo = new PageImageInfo(image.getVersion(), storage.presignGet(image.getImageKey()).url(),
+                storage.presignGet(image.getThumbKey()).url(), image.getCaptureMode(), users.get(image.getUploadedBy()),
+                UtcTime.toSeoul(image.getCreatedAt()));
+        Long prev = pageRepository.findFirstByProjectIdAndSeqLessThanOrderBySeqDesc(page.getProjectId(), page.getSeq())
+                .map(Page::getId).orElse(null);
+        Long next = pageRepository.findFirstByProjectIdAndSeqGreaterThanOrderBySeqAsc(page.getProjectId(), page.getSeq())
+                .map(Page::getId).orElse(null);
+        return new PageDetail(page.getId(), page.getProjectId(), page.getSeq(), page.getStatus(), page.getReviewResult(),
+                page.getReviewedBy() == null ? null : users.get(page.getReviewedBy()), UtcTime.toSeoul(page.getReviewedAt()),
+                page.getDetectedPageNo(), page.isProofSkipped(), imageInfo,
+                text(ocr, imageVersions, users), text(proof, imageVersions, users), text(latest, imageVersions, users),
+                processing(page), prev, next, UtcTime.toSeoul(page.getUpdatedAt()));
+    }
+
+    /** 텍스트 한 버전 */
+    public TextVersion text(PageText text) {
+        return texts(List.of(text)).getFirst();
+    }
+
+    /** 텍스트 여러 버전 (사진 버전과 고친 사람을 한 번에 읽는다) */
+    public List<TextVersion> texts(List<PageText> texts) {
+        if (texts.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Integer> imageVersions = pageImageRepository.findAllById(
+                        texts.stream().map(PageText::getImageId).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(PageImage::getId, PageImage::getVersion));
+        Map<Long, UserRef> users = userRefs(texts.stream().map(PageText::getCreatedBy).filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+        return texts.stream().map(t -> text(t, imageVersions, users)).toList();
+    }
+
+    /** 현재 사진에 대한 가장 최근 OCR·교열 작업이 대기·진행 중·실패면 그 작업, 아니면 null */
+    public PageJob processing(Page page) {
+        return toPageJob(jobRepository.findLatestPageJob(page.getId(), page.getCurrentImageId()).orElse(null));
+    }
+
+    private TextVersion text(PageText text, Map<Long, Integer> imageVersions, Map<Long, UserRef> users) {
+        if (text == null) {
+            return null;
+        }
+        return new TextVersion(text.getVersion(), text.getKind(), storage.getText(text.getMdKey()),
+                text.getConfidence() == null ? null : text.getConfidence().doubleValue(),
+                imageVersions.getOrDefault(text.getImageId(), 0),
+                text.getCreatedBy() == null ? null : users.get(text.getCreatedBy()),
+                UtcTime.toSeoul(text.getCreatedAt()));
+    }
+
+    private static PageJob toPageJob(JobSummary job) {
+        if (job == null || !VISIBLE_JOB_STATUSES.contains(job.status())) {
+            return null;
+        }
+        return new PageJob(job.type(), job.status(), job.status() == JobStatus.FAILED ? job.lastError() : null);
+    }
+
+    private Map<Long, UserRef> userRefs(Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return userRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(User::getId, u -> new UserRef(u.getId(), u.getName()), (a, b) -> a));
+    }
+}

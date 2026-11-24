@@ -18,7 +18,8 @@ import org.hibernate.type.SqlTypes;
 
 /**
  * projects: 도서 한 권의 제작 프로젝트.
- * - 상태(status)는 이 엔티티로 직접 바꾸지 않는다 (단계 API·워커만, 5~6단계). 4단계는 생성 시 CAPTURING만
+ * - 상태(status)는 정해진 순서로만 바뀐다 (CLAUDE.md "상태 전이"). 이 엔티티로 바꾸는 것은 단계 API와 복구 스케줄러뿐이고,
+ *   METADATA_REVIEW·FINAL_REVIEW로 넘기는 것은 워커가 DB에서 직접 한다
  * - 삭제는 deleted_at 기록 (삭제 표시). 삭제된 프로젝트는 모든 API에서 없는 것으로 취급
  * - 진행률은 저장하지 않고 pages.status 집계로 계산
  * - 바뀐 컬럼만 UPDATE (@DynamicUpdate): 워커가 바꾸는 status 등을 덮어쓰지 않도록. 바꾸기 전에는 행을 FOR UPDATE로 잠근다
@@ -128,6 +129,40 @@ public class Project {
     public void changeCover(String coverKey, LocalDateTime nowUtc) {
         this.coverKey = coverKey;
         touch(nowUtc);
+    }
+
+    /** 검증 완료: CAPTURING → METADATA_RUNNING (메타데이터 작업 등록과 같은 트랜잭션) */
+    public void startMetadata(LocalDateTime nowUtc) {
+        this.status = ProjectStatus.METADATA_RUNNING;
+        touch(nowUtc);
+    }
+
+    /** 변환 요청: METADATA_REVIEW → CONVERTING (HWP_EXPORT 작업 등록과 같은 트랜잭션) */
+    public void startConversion(LocalDateTime nowUtc) {
+        this.status = ProjectStatus.CONVERTING;
+        touch(nowUtc);
+    }
+
+    /** 최종 승인 (관장): FINAL_REVIEW → COMPLETED, 승인자·시각 기록 */
+    public void approve(long reviewerId, LocalDateTime nowUtc) {
+        this.status = ProjectStatus.COMPLETED;
+        this.finalApprovedBy = reviewerId;
+        this.finalApprovedAt = nowUtc;
+        touch(nowUtc);
+    }
+
+    /** 검수 화면으로 되돌리기 (관장): FINAL_REVIEW → METADATA_REVIEW */
+    public void returnToReview(LocalDateTime nowUtc) {
+        this.status = ProjectStatus.METADATA_REVIEW;
+        touch(nowUtc);
+    }
+
+    /** 변환(HWP_EXPORT) 작업이 FAILED로 확정됨 (복구 스케줄러): 제작 담당자가 다시 변환을 요청할 수 있게 METADATA_REVIEW로 */
+    public void conversionFailed(LocalDateTime nowUtc) {
+        if (status == ProjectStatus.CONVERTING) {
+            this.status = ProjectStatus.METADATA_REVIEW;
+            touch(nowUtc);
+        }
     }
 
     public void markDeleted(LocalDateTime nowUtc) {

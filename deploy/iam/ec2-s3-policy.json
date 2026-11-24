@@ -5,13 +5,13 @@
       "Sid": "ListServiceBucket",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::<서비스 파일 버킷 이름>"
+      "Resource": "arn:aws:s3:::inha-capstone-09-files"
     },
     {
       "Sid": "ReadWriteServiceFiles",
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-      "Resource": "arn:aws:s3:::<서비스 파일 버킷 이름>/*"
+      "Resource": "arn:aws:s3:::inha-capstone-09-files/*"
     }
   ]
 }

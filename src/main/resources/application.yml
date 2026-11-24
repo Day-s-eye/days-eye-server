@@ -69,6 +69,12 @@ app:
     code-resend-interval: 60s
     code-daily-limit: 10
     code-max-attempts: 5
+  jobs:
+    # 작업 큐 복구 스케줄러: 30초마다, 하트비트가 5분 넘게 없는 진행 중 작업은 다시 대기로. 워커는 1분 안에 한 번씩 하트비트를 보낸다
+    recovery-enabled: true
+    recovery-interval: 30s
+    heartbeat-timeout: 5m
+    batch-size: 100
   rate-limit:
     # 비로그인 인증 API(가입·로그인·인증 코드·아이디 찾기·비밀번호 재설정)는 같은 IP에서 API마다 1분에 20회까지
     per-ip-per-minute: 20

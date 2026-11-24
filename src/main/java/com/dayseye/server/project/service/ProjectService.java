@@ -8,7 +8,7 @@ import com.dayseye.server.common.storage.StorageService;
 import com.dayseye.server.common.util.LikePattern;
 import com.dayseye.server.common.util.UtcTime;
 import com.dayseye.server.job.domain.JobStatus;
-import com.dayseye.server.job.repository.JobQueryRepository;
+import com.dayseye.server.job.repository.JobRepository;
 import com.dayseye.server.job.service.JobService;
 import com.dayseye.server.page.domain.PageStatus;
 import com.dayseye.server.page.repository.PageCountRepository;
@@ -64,7 +64,7 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
     private final PageCountRepository pageCountRepository;
-    private final JobQueryRepository jobQueryRepository;
+    private final JobRepository jobRepository;
     private final ProductionQueryRepository productionQueryRepository;
     private final JobService jobService;
     private final StorageService storage;
@@ -186,9 +186,10 @@ public class ProjectService {
                 p.getStatus(), counts.progress(), owner, UtcTime.toSeoul(p.getCreatedAt()), UtcTime.toSeoul(p.getUpdatedAt()));
     }
 
-    private ProjectDetail detail(Project p) {
+    /** 프로젝트 상세 응답 (단계 API의 응답에도 쓴다) */
+    public ProjectDetail detail(Project p) {
         PageCounts counts = PageCounts.of(pageCountRepository.countByStatus(List.of(p.getId())).get(p.getId()));
-        ProjectJob currentJob = jobQueryRepository.findLatestBookJob(p.getId())
+        ProjectJob currentJob = jobRepository.findLatestBookJob(p.getId())
                 .filter(job -> VISIBLE_JOB_STATUSES.contains(job.status()))
                 .map(job -> new ProjectJob(job.type(), job.status(), job.status() == JobStatus.FAILED ? job.lastError() : null))
                 .orElse(null);

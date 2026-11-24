@@ -2,7 +2,7 @@
 # 상태 확인 (cron이 1분마다 실행): /api/v1/health가 3번 연속 실패하면 메일, 다시 살아나면 복구 메일.
 # 메일은 .env의 MAIL_USERNAME·MAIL_PASSWORD(Gmail 앱 비밀번호)로 ALERT_EMAIL(쉼표로 여러 명)에게 보낸다.
 # crontab 등록 (가이드 12단계):
-#   * * * * * /home/ec2-user/days-eye-server/deploy/health-check.sh >> /home/ec2-user/health-check.log 2>&1
+#   * * * * * /home/ubuntu/days-eye-server/deploy/health-check.sh >> /home/ubuntu/health-check.log 2>&1
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$DIR/.env"

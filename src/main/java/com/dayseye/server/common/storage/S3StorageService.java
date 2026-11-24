@@ -1,5 +1,7 @@
 package com.dayseye.server.common.storage;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -31,11 +33,26 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
+    public byte[] get(String key) {
+        return s3Client.getObjectAsBytes(request -> request.bucket(properties.bucket()).key(key)).asByteArray();
+    }
+
+    @Override
     public PresignedUrl presignGet(String key) {
+        return presign(key, null);
+    }
+
+    @Override
+    public PresignedUrl presignDownload(String key, String fileName) {
+        String encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+        return presign(key, "attachment; filename*=UTF-8''" + encoded);
+    }
+
+    private PresignedUrl presign(String key, String contentDisposition) {
         OffsetDateTime expiresAt = OffsetDateTime.now(clock).plus(properties.presignTtl()).truncatedTo(ChronoUnit.SECONDS);
         GetObjectPresignRequest request = GetObjectPresignRequest.builder()
                 .signatureDuration(properties.presignTtl())
-                .getObjectRequest(get -> get.bucket(properties.bucket()).key(key))
+                .getObjectRequest(get -> get.bucket(properties.bucket()).key(key).responseContentDisposition(contentDisposition))
                 .build();
         return new PresignedUrl(s3Presigner.presignGetObject(request).url().toString(), expiresAt);
     }

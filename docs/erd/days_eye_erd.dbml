@@ -9,7 +9,7 @@ Project days_eye {
   - OCR/교열 결과 = md + json, 메타데이터 결과 = 블록 단위 json (md는 json에서 생성)
 
   S3 키 규칙
-  - projects/{projectId}/pages/{pageId}/img/v{version}/original.jpg | thumb.jpg  (version = page_images.version)
+  - projects/{projectId}/pages/{pageId}/img/v{version}/original.{jpg|png} | thumb.jpg  (version = page_images.version, 썸네일은 서버가 만듦)
   - projects/{projectId}/pages/{pageId}/texts/v{version}.md | v{version}.json
   - projects/{projectId}/metadata/v{version}.json   (metadata_versions)
   - projects/{projectId}/books/v{version}.hwpx      (book_files)
