@@ -2,6 +2,7 @@ package com.dayseye.server.project.repository;
 
 import com.dayseye.server.project.domain.Project;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +24,10 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Project p where p.id = :id and p.deletedAt is null")
     Optional<Project> findActiveForUpdate(@Param("id") long id);
+
+    /** 회원 탈퇴: 그 사람의 (삭제되지 않은) 프로젝트 id. 엔티티를 먼저 읽어 두지 않으려고 id만 */
+    @Query("select p.id from Project p where p.ownerId = :ownerId and p.deletedAt is null order by p.id")
+    List<Long> findActiveIdsByOwnerId(@Param("ownerId") long ownerId);
 
     /**
      * 목록: 삭제 제외. ownerId가 있으면 그 사람 것만(제작 담당자),

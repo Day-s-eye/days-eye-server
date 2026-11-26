@@ -77,10 +77,10 @@ public class AdminUserService {
         return toAdminUsers(List.of(user)).getFirst();
     }
 
-    /** 바뀐 행이 없으면: 없는 사용자 404, 이미 처리된 사용자 409 */
+    /** 바뀐 행이 없으면: 없거나 탈퇴한 사용자 404, 이미 처리된 사용자 409 */
     private User processed(long userId, int updated) {
         if (updated != 1) {
-            throw userRepository.existsById(userId)
+            throw userRepository.findById(userId).filter(u -> !u.isWithdrawn()).isPresent()
                     ? new BusinessException(ErrorCode.ALREADY_PROCESSED)
                     : new BusinessException(ErrorCode.USER_NOT_FOUND);
         }

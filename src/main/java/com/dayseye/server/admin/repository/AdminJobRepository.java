@@ -144,7 +144,8 @@ public class AdminJobRepository {
                          LocalDateTime startedAt, LocalDateTime finishedAt) {
 
         public AdminJob toView(List<JobAttemptView> history) {
-            return new AdminJob(id, type, status, projectId, projectName, bookId, bookTitle, pageId, pageSeq, attempts, maxAttempts, lastError,
+            return new AdminJob(id, type, status, projectId, projectName, bookId, bookTitle, pageId, pageSeq, attempts,
+                    maxAttempts, lastError,
                     history, UtcTime.toSeoul(createdAt), UtcTime.toSeoul(startedAt), UtcTime.toSeoul(finishedAt));
         }
     }

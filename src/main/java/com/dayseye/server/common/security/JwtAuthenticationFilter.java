@@ -19,6 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Authorization: Bearer 액세스토큰 → 사용자를 DB에서 읽어 로그인 상태로 만든다.
  * - 토큰이 없으면 그대로 통과 → 인증이 필요한 경로면 RestAuthenticationEntryPoint가 401 UNAUTHORIZED
  * - 만료·위조면 사유를 요청에 적어 두고 통과 → 401 TOKEN_EXPIRED / TOKEN_INVALID
+ * - 탈퇴한 사용자면 401 UNAUTHORIZED
  * - 공개 경로(PublicEndpoints)는 헤더를 보지 않는다
  * 역할 권한(ROLE_PRODUCER 등)은 승인된 사용자에게만 준다.
  */
@@ -63,6 +64,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         Optional<User> user = userRepository.findById(userId);
         if (user.isEmpty()) {
             request.setAttribute(AUTH_ERROR_ATTRIBUTE, ErrorCode.TOKEN_INVALID);
+            return;
+        }
+        if (user.get().isWithdrawn()) {
+            // 탈퇴한 사람의 남은 액세스 토큰 (최대 30분): 로그인하지 않은 것으로
+            request.setAttribute(AUTH_ERROR_ATTRIBUTE, ErrorCode.UNAUTHORIZED);
             return;
         }
         AuthUser authUser = new AuthUser(userId, user.get().getApprovalStatus(), user.get().getRole());

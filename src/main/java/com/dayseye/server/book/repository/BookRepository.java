@@ -43,6 +43,11 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Query("select b from Book b where b.projectId = :projectId and b.deletedAt is null order by b.id")
     List<Book> findActiveByProjectId(@Param("projectId") long projectId);
 
+    /** 프로젝트의 책을 잠근다 (삭제 제외, 프로젝트 행을 잠근 다음에) */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Book b where b.projectId = :projectId and b.deletedAt is null order by b.id")
+    List<Book> findActiveByProjectIdForUpdate(@Param("projectId") long projectId);
+
     /** 프로젝트별 [프로젝트 id, 책 수, 완료된 책 수] (삭제 제외). 책이 없는 프로젝트는 행이 없다 */
     @Query("""
             select b.projectId, count(b), sum(case when b.status = com.dayseye.server.book.domain.BookStatus.COMPLETED then 1 else 0 end)

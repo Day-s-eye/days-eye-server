@@ -15,8 +15,9 @@ class ApprovalGateFilterTest {
     }
 
     @Test
-    void 승인_대기는_내_정보와_비밀번호_변경만_허용한다() {
+    void 승인_대기는_내_정보와_비밀번호_변경_탈퇴만_허용한다() {
         assertThat(ApprovalGateFilter.check(ApprovalStatus.PENDING, "GET", "/api/v1/users/me")).isNull();
+        assertThat(ApprovalGateFilter.check(ApprovalStatus.PENDING, "DELETE", "/api/v1/users/me")).isNull();
         assertThat(ApprovalGateFilter.check(ApprovalStatus.PENDING, "PUT", "/api/v1/users/me/password")).isNull();
 
         assertThat(ApprovalGateFilter.check(ApprovalStatus.PENDING, "GET", "/api/v1/projects"))

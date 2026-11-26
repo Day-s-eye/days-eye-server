@@ -1,0 +1,121 @@
+package com.dayseye.server.user.service;
+
+import com.dayseye.server.auth.domain.LocalCredential;
+import com.dayseye.server.auth.repository.EmailCodeRepository;
+import com.dayseye.server.auth.repository.LocalCredentialRepository;
+import com.dayseye.server.auth.repository.SocialAccountRepository;
+import com.dayseye.server.auth.service.PasswordChecker;
+import com.dayseye.server.auth.service.RefreshTokenService;
+import com.dayseye.server.book.domain.Book;
+import com.dayseye.server.book.repository.BookRepository;
+import com.dayseye.server.common.error.BusinessException;
+import com.dayseye.server.common.error.ErrorCode;
+import com.dayseye.server.common.security.AuthUser;
+import com.dayseye.server.common.util.UtcTime;
+import com.dayseye.server.job.service.JobService;
+import com.dayseye.server.notification.repository.NotificationLogRepository;
+import com.dayseye.server.project.domain.Project;
+import com.dayseye.server.project.repository.ProjectRepository;
+import com.dayseye.server.user.domain.User;
+import com.dayseye.server.user.domain.UserRole;
+import com.dayseye.server.user.repository.UserRepository;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 회원 탈퇴 (DELETE /users/me, 2026-11-27 결정). 한 트랜잭션으로:
+ * 1. 비밀번호로 본인 확인 (틀리면 로그인 실패 횟수에 합산, 실패 기록은 오류 응답이어도 커밋)
+ * 2. 승인된 관리자가 본인 한 명뿐이면 409 LAST_ADMIN
+ * 3. 내 프로젝트의 완료되지 않은 책은 삭제 표시 + 대기·진행 중 작업 취소. 완료된 책은 도서관 자산이라 남긴다.
+ *    남은 책이 없는 프로젝트는 삭제 표시 (잠금 순서 projects → books → jobs)
+ * 4. 리프레시 토큰 폐기, 소셜 연결·인증 코드 기록 삭제, 메일 기록의 주소 익명화, 로그인 수단(아이디·비밀번호) 삭제
+ * 5. 계정 익명화 (이름·이메일·소속, withdrawn_at). 행은 남긴다 (작업·검수 기록이 가리킴)
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class WithdrawalService {
+
+    private final UserRepository userRepository;
+    private final LocalCredentialRepository credentialRepository;
+    private final SocialAccountRepository socialAccountRepository;
+    private final EmailCodeRepository emailCodeRepository;
+    private final NotificationLogRepository notificationLogRepository;
+    private final ProjectRepository projectRepository;
+    private final BookRepository bookRepository;
+    private final PasswordChecker passwordChecker;
+    private final RefreshTokenService refreshTokenService;
+    private final JobService jobService;
+    private final Clock clock;
+
+    @Transactional(noRollbackFor = BusinessException.class)
+    public void withdraw(AuthUser authUser, String password) {
+        long userId = authUser.userId();
+        // 관리자면 승인된 관리자 행을 id 순으로 모두 잠근다 (본인 포함). 동시에 탈퇴해도 마지막 한 명은 남게
+        List<User> admins = authUser.isApproved() && authUser.role() == UserRole.ADMIN ? userRepository.lockApprovedAdmins() : List.of();
+        User user = userRepository.findForUpdateById(userId).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        if (user.isWithdrawn()) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+
+        LocalDateTime now = UtcTime.now(clock);
+        LocalCredential credential = credentialRepository.findForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NO_LOCAL_ACCOUNT));
+        switch (passwordChecker.check(credential, password, now)) {
+            case LOCKED -> throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
+            case MISMATCHED -> throw BusinessException.withField(ErrorCode.CURRENT_PASSWORD_MISMATCH, "password", "불일치");
+            case MATCHED -> {
+            }
+        }
+        if (!admins.isEmpty() && admins.stream().allMatch(admin -> admin.getId() == userId)) {
+            throw new BusinessException(ErrorCode.LAST_ADMIN);
+        }
+
+        int[] books = removeUnfinishedBooks(userId, now);
+        String originalEmail = user.getEmail();
+
+        // 아래 일괄 UPDATE·DELETE는 실행 전에 지금까지의 변경을 반영하고 영속성 컨텍스트를 비운다. 그래서 엔티티는 마지막에 다시 읽는다
+        int revoked = refreshTokenService.revokeAll(userId);
+        socialAccountRepository.deleteByUserId(userId);
+        emailCodeRepository.deleteByEmail(originalEmail);
+        notificationLogRepository.anonymizeForWithdrawal(userId, User.withdrawnEmail(userId));
+        credentialRepository.deleteById(userId);
+        userRepository.findById(userId).orElseThrow().withdraw(now);
+        log.info("회원 탈퇴 userId={} 삭제한 책={} 남긴 완료 책={} 폐기한 토큰={}", userId, books[0], books[1], revoked);
+    }
+
+    /** @return [삭제한 책 수, 남긴 완료 책 수] */
+    private int[] removeUnfinishedBooks(long ownerId, LocalDateTime now) {
+        int removed = 0;
+        int kept = 0;
+        for (long projectId : projectRepository.findActiveIdsByOwnerId(ownerId)) {
+            Project project = projectRepository.findActiveForUpdate(projectId).orElse(null);
+            if (project == null) {
+                continue;
+            }
+            List<Long> unfinished = new ArrayList<>();
+            boolean hasCompleted = false;
+            for (Book book : bookRepository.findActiveByProjectIdForUpdate(projectId)) {
+                if (book.isCompleted()) {
+                    hasCompleted = true;
+                    kept++;
+                } else {
+                    book.markDeleted(now);
+                    unfinished.add(book.getId());
+                }
+            }
+            jobService.cancelActiveJobsOfBooks(unfinished, now);
+            removed += unfinished.size();
+            if (!hasCompleted) {
+                project.markDeleted(now);
+            }
+        }
+        return new int[] {removed, kept};
+    }
+}
