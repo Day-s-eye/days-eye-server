@@ -2,7 +2,7 @@
 
 `POST /api/v1/projects`
 
-생성 (촬영 중 상태로 시작)
+생성 (책 없이 시작)
 
 - **Auth**: PRODUCER
 - **Client**: APP, WEB
@@ -18,10 +18,6 @@ None
 ```json
 {
   "name": string,  // max 100
-  "bookTitle": string,  // max 255
-  "author": string,  // optional, max 255
-  "publisher": string,  // optional, max 255
-  "isbn": string,  // optional, max 20
 }
 ```
 
@@ -31,33 +27,12 @@ None
 {
   "id": number,
   "name": string,
-  "bookTitle": string,
-  "author": string | null,
-  "publisher": string | null,
-  "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
-  "progress": Progress,
+  "bookCount": number,
+  "completedBookCount": number,
   "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
-  "isbn": string | null,
-  "pageCounts": {
-    "UPLOADED": number,
-    "OCR_DONE": number,
-    "PROOF_DONE": number,
-    "VERIFIED": number,
-    "RETAKE_REQUESTED": number,
-    "CORRECTION_PENDING": number,
-  },
-  "currentJob": ProjectJob | null,
-  "latestMetadataVersion": number | null,
-  "latestBookFile": {
-    "version": number,
-    "format": "HWP" | "HWPX",
-    "createdAt": string(datetime),
-  } | null,
-  "finalApprovedBy": { "id": number, "name": string } | null,
-  "finalApprovedAt": string(datetime) | null,
+  "books": BookSummary[],
 }
 ```
 
@@ -69,11 +44,25 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ## Memo
-- 제작 담당자만. 상태는 CAPTURING(촬영 중)으로 시작하고 요청자가 주인(owner)이 된다.
+- 제작 담당자만. 요청자가 주인(owner)이 된다.
+- 책은 들어 있지 않은 채로 만들어진다. 책은 책 추가 API(POST /projects/{projectId}/books)로 넣는다.
 
 ## Types
 ```
-ProjectStatus =
+BookSummary {
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+}
+
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -85,11 +74,5 @@ Progress {
   "totalPages": number,
   "verifiedPages": number,
   "percent": number,  // 0-100
-}
-
-ProjectJob {
-  "type": "METADATA" | "HWP_EXPORT",
-  "status": "PENDING" | "RUNNING" | "FAILED",
-  "lastError": string | null,
 }
 ```

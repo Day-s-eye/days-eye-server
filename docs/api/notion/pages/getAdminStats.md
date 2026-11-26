@@ -2,7 +2,7 @@
 
 `GET /api/v1/admin/stats`
 
-전체 현황 (사용자·프로젝트·작업 수)
+전체 현황 (사용자·책·작업 수)
 
 - **Auth**: ADMIN
 - **Client**: WEB
@@ -26,7 +26,7 @@ None
     "approved": number,
     "rejected": number,
   },
-  "projectsByStatus": {
+  "booksByStatus": {
     "CAPTURING": number,
     "METADATA_RUNNING": number,
     "METADATA_REVIEW": number,
@@ -53,6 +53,6 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ## Memo
-- 관리자만. 사용자 승인 상태별, 프로젝트 진행 단계별, 작업 상태별 수 (3.3.2 관리자 전체 현황).
+- 관리자만. 사용자 승인 상태별, 책 진행 단계별, 작업 상태별 수 (3.3.2 관리자 전체 현황). 탈퇴한 사용자는 세지 않는다.
 - 대기 작업 수(jobsByStatus.PENDING)는 운영 모니터링(INF-004)에서 보는 값과 같은 기준.
-- 삭제된 프로젝트는 집계에서 제외한다.
+- 삭제된 프로젝트·책은 집계에서 제외한다.

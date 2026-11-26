@@ -1,6 +1,6 @@
 # getMetadata
 
-`GET /api/v1/projects/{projectId}/metadata`
+`GET /api/v1/books/{bookId}/metadata`
 
 최신 DAISY 구조 (블록 json)
 
@@ -9,7 +9,7 @@
 - **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
 ## URL Params
-- `projectId`: number
+- `bookId`: number
 
 ## Query Strings
 None
@@ -28,7 +28,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
-  "job": ProjectJob | null,
+  "job": BookJob | null,
 }
 ```
 
@@ -37,7 +37,7 @@ None
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 
 ## Memo
 - 주인, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
@@ -51,7 +51,7 @@ MetadataDocument {
   "blocks": MetadataBlock[],
 }
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,

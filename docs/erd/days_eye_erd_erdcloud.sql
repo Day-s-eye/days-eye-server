@@ -12,6 +12,7 @@ CREATE TABLE `users` (
 	`reject_reason`	VARCHAR(255)	NULL,
 	`terms_agreed_at`	DATETIME	NOT NULL	COMMENT '소셜 가입도 약관 동의 단계를 거침',
 	`last_login_at`	DATETIME	NULL	COMMENT '로그인 방식과 관계없이 기록 (SVR-001)',
+	`withdrawn_at`	DATETIME	NULL	COMMENT '회원 탈퇴 시각. 값이 있으면 이름·이메일·소속은 익명 값으로 바뀌어 있고 로그인 수단(local_credentials, social_accounts)은 지워짐',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
 	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
@@ -58,7 +59,15 @@ CREATE TABLE `projects` (
 	`id`	BIGINT	NOT NULL,
 	`owner_id`	BIGINT	NOT NULL,
 	`name`	VARCHAR(100)	NOT NULL,
-	`book_title`	VARCHAR(255)	NOT NULL,
+	`deleted_at`	DATETIME	NULL	COMMENT '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 그 아래 책·페이지까지 모든 API에서 없는 것으로 취급',
+	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
+	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
+);
+
+CREATE TABLE `books` (
+	`id`	BIGINT	NOT NULL,
+	`project_id`	BIGINT	NOT NULL,
+	`title`	VARCHAR(255)	NOT NULL,
 	`author`	VARCHAR(255)	NULL,
 	`publisher`	VARCHAR(255)	NULL,
 	`isbn`	VARCHAR(20)	NULL,
@@ -66,14 +75,14 @@ CREATE TABLE `projects` (
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'CAPTURING'	COMMENT '[CAPTURING|METADATA_RUNNING|METADATA_REVIEW|CONVERTING|FINAL_REVIEW|COMPLETED]',
 	`final_approved_by`	BIGINT	NULL,
 	`final_approved_at`	DATETIME	NULL,
-	`deleted_at`	DATETIME	NULL	COMMENT '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 모든 API에서 없는 것으로 취급',
+	`deleted_at`	DATETIME	NULL	COMMENT '책 한 권만 지운 시각. 프로젝트가 삭제돼도(projects.deleted_at) 없는 것으로 취급',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP,
 	`updated_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)'
 );
 
 CREATE TABLE `pages` (
 	`id`	BIGINT	NOT NULL,
-	`project_id`	BIGINT	NOT NULL,
+	`book_id`	BIGINT	NOT NULL,
 	`seq`	INT	NOT NULL	COMMENT '촬영 순번. 재촬영해도 유지',
 	`current_image_id`	BIGINT	NULL	COMMENT '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'UPLOADED'	COMMENT '[UPLOADED|OCR_DONE|PROOF_DONE|VERIFIED|RETAKE_REQUESTED|CORRECTION_PENDING]',
@@ -115,7 +124,7 @@ CREATE TABLE `page_texts` (
 CREATE TABLE `jobs` (
 	`id`	BIGINT	NOT NULL,
 	`type`	VARCHAR(30)	NOT NULL	COMMENT '[OCR|PROOFREAD|METADATA|HWP_EXPORT]',
-	`project_id`	BIGINT	NOT NULL	COMMENT '모든 작업은 어느 책의 작업인지 기록',
+	`book_id`	BIGINT	NOT NULL	COMMENT '모든 작업은 어느 책의 작업인지 기록',
 	`page_id`	BIGINT	NULL	COMMENT 'OCR, PROOFREAD일 때만. METADATA, HWP_EXPORT는 null',
 	`image_id`	BIGINT	NULL	COMMENT 'OCR, PROOFREAD일 때 대상 사진. 현재 사진이 아니면 늦은 결과를 버림',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'PENDING'	COMMENT '[PENDING|RUNNING|DONE|FAILED|CANCELED]',
@@ -148,8 +157,8 @@ CREATE TABLE `job_attempts` (
 
 CREATE TABLE `metadata_versions` (
 	`id`	BIGINT	NOT NULL,
-	`project_id`	BIGINT	NOT NULL,
-	`version`	INT	NOT NULL	COMMENT '프로젝트 안에서 1부터. 수정할 때마다 +1',
+	`book_id`	BIGINT	NOT NULL,
+	`version`	INT	NOT NULL	COMMENT '책 안에서 1부터. 수정할 때마다 +1',
 	`source`	VARCHAR(30)	NOT NULL	COMMENT '[RULE|HUMAN] RULE = 워커 생성, HUMAN = 검수자 수정본',
 	`base_version`	INT	NULL	COMMENT 'HUMAN 수정 시 기준 버전 (SVR-014 충돌 검사)',
 	`s3_key`	VARCHAR(512)	NOT NULL	COMMENT '블록 단위 json',
@@ -160,8 +169,8 @@ CREATE TABLE `metadata_versions` (
 
 CREATE TABLE `book_files` (
 	`id`	BIGINT	NOT NULL,
-	`project_id`	BIGINT	NOT NULL,
-	`version`	INT	NOT NULL	COMMENT '프로젝트 안에서 1부터. 다시 변환할 때마다 +1',
+	`book_id`	BIGINT	NOT NULL,
+	`version`	INT	NOT NULL	COMMENT '책 안에서 1부터. 다시 변환할 때마다 +1',
 	`metadata_version_id`	BIGINT	NOT NULL	COMMENT '어느 메타데이터 버전으로 만든 파일인지',
 	`format`	VARCHAR(30)	NOT NULL	COMMENT '[HWP|HWPX] HWP 또는 HWPX (형식 미정이라 컬럼으로 둠)',
 	`s3_key`	VARCHAR(512)	NOT NULL,
@@ -171,7 +180,7 @@ CREATE TABLE `book_files` (
 
 CREATE TABLE `export_logs` (
 	`id`	BIGINT	NOT NULL,
-	`book_file_id`	BIGINT	NOT NULL	COMMENT '내려받은 파일. 프로젝트는 이 파일을 통해 알 수 있음',
+	`book_file_id`	BIGINT	NOT NULL	COMMENT '내려받은 파일. 책은 이 파일을 통해 알 수 있음',
 	`exported_by`	BIGINT	NOT NULL,
 	`exported_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
@@ -181,7 +190,7 @@ CREATE TABLE `notification_logs` (
 	`type`	VARCHAR(30)	NOT NULL	COMMENT '[EMAIL_CODE|SIGNUP_REQUEST|APPROVAL_RESULT|REVIEW_REQUEST|BUILD_DONE|JOB_FAILED]',
 	`user_id`	BIGINT	NULL	COMMENT '받는 사람. 사용자가 아닌 운영 주소로 보낼 때만 null',
 	`email`	VARCHAR(255)	NOT NULL	COMMENT '보낸 시점의 주소 (나중에 사용자가 이메일을 바꿔도 기록 유지)',
-	`project_id`	BIGINT	NULL	COMMENT '프로젝트 관련 알림일 때만',
+	`book_id`	BIGINT	NULL	COMMENT '책 관련 알림(변환 완료, 작업 실패)일 때만',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'PENDING'	COMMENT '[PENDING|SENT|FAILED]',
 	`attempts`	INT	NOT NULL	DEFAULT 0,
 	`last_error`	TEXT	NULL	COMMENT '마지막 실패 사유',
@@ -195,6 +204,7 @@ ALTER TABLE `social_accounts` ADD CONSTRAINT `PK_SOCIAL_ACCOUNTS` PRIMARY KEY (`
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `PK_REFRESH_TOKENS` PRIMARY KEY (`id`);
 ALTER TABLE `email_codes` ADD CONSTRAINT `PK_EMAIL_CODES` PRIMARY KEY (`id`);
 ALTER TABLE `projects` ADD CONSTRAINT `PK_PROJECTS` PRIMARY KEY (`id`);
+ALTER TABLE `books` ADD CONSTRAINT `PK_BOOKS` PRIMARY KEY (`id`);
 ALTER TABLE `pages` ADD CONSTRAINT `PK_PAGES` PRIMARY KEY (`id`);
 ALTER TABLE `page_images` ADD CONSTRAINT `PK_PAGE_IMAGES` PRIMARY KEY (`id`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `PK_PAGE_TEXTS` PRIMARY KEY (`id`);
@@ -209,21 +219,22 @@ ALTER TABLE `users` ADD CONSTRAINT `UQ_users_1` UNIQUE (`email`);
 ALTER TABLE `local_credentials` ADD CONSTRAINT `UQ_local_credentials_1` UNIQUE (`login_id`);
 ALTER TABLE `social_accounts` ADD CONSTRAINT `UQ_social_accounts_1` UNIQUE (`provider`, `provider_subject`);
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `UQ_refresh_tokens_1` UNIQUE (`token_hash`);
-ALTER TABLE `pages` ADD CONSTRAINT `UQ_pages_1` UNIQUE (`project_id`, `seq`);
+ALTER TABLE `pages` ADD CONSTRAINT `UQ_pages_1` UNIQUE (`book_id`, `seq`);
 ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `jobs` ADD CONSTRAINT `UQ_jobs_1` UNIQUE (`active_key`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `UQ_job_attempts_1` UNIQUE (`job_id`, `attempt_no`);
-ALTER TABLE `metadata_versions` ADD CONSTRAINT `UQ_metadata_versions_1` UNIQUE (`project_id`, `version`);
-ALTER TABLE `book_files` ADD CONSTRAINT `UQ_book_files_1` UNIQUE (`project_id`, `version`);
+ALTER TABLE `metadata_versions` ADD CONSTRAINT `UQ_metadata_versions_1` UNIQUE (`book_id`, `version`);
+ALTER TABLE `book_files` ADD CONSTRAINT `UQ_book_files_1` UNIQUE (`book_id`, `version`);
 
 ALTER TABLE `users` ADD CONSTRAINT `FK_users_TO_users_1` FOREIGN KEY (`processed_by`) REFERENCES `users` (`id`);
 ALTER TABLE `local_credentials` ADD CONSTRAINT `FK_users_TO_local_credentials_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `social_accounts` ADD CONSTRAINT `FK_users_TO_social_accounts_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `FK_users_TO_refresh_tokens_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `projects` ADD CONSTRAINT `FK_users_TO_projects_1` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`);
-ALTER TABLE `projects` ADD CONSTRAINT `FK_users_TO_projects_2` FOREIGN KEY (`final_approved_by`) REFERENCES `users` (`id`);
-ALTER TABLE `pages` ADD CONSTRAINT `FK_projects_TO_pages_1` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`);
+ALTER TABLE `books` ADD CONSTRAINT `FK_projects_TO_books_1` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`);
+ALTER TABLE `books` ADD CONSTRAINT `FK_users_TO_books_1` FOREIGN KEY (`final_approved_by`) REFERENCES `users` (`id`);
+ALTER TABLE `pages` ADD CONSTRAINT `FK_books_TO_pages_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
 ALTER TABLE `pages` ADD CONSTRAINT `FK_page_images_TO_pages_1` FOREIGN KEY (`current_image_id`) REFERENCES `page_images` (`id`);
 ALTER TABLE `pages` ADD CONSTRAINT `FK_users_TO_pages_1` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`);
 ALTER TABLE `page_images` ADD CONSTRAINT `FK_pages_TO_page_images_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`);
@@ -232,17 +243,17 @@ ALTER TABLE `page_texts` ADD CONSTRAINT `FK_pages_TO_page_texts_1` FOREIGN KEY (
 ALTER TABLE `page_texts` ADD CONSTRAINT `FK_page_images_TO_page_texts_1` FOREIGN KEY (`image_id`) REFERENCES `page_images` (`id`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `FK_jobs_TO_page_texts_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `FK_users_TO_page_texts_1` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
-ALTER TABLE `jobs` ADD CONSTRAINT `FK_projects_TO_jobs_1` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`);
+ALTER TABLE `jobs` ADD CONSTRAINT `FK_books_TO_jobs_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
 ALTER TABLE `jobs` ADD CONSTRAINT `FK_pages_TO_jobs_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`);
 ALTER TABLE `jobs` ADD CONSTRAINT `FK_page_images_TO_jobs_1` FOREIGN KEY (`image_id`) REFERENCES `page_images` (`id`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `FK_jobs_TO_job_attempts_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
-ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_projects_TO_metadata_versions_1` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`);
+ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_books_TO_metadata_versions_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_jobs_TO_metadata_versions_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_users_TO_metadata_versions_1` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
-ALTER TABLE `book_files` ADD CONSTRAINT `FK_projects_TO_book_files_1` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`);
+ALTER TABLE `book_files` ADD CONSTRAINT `FK_books_TO_book_files_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `FK_metadata_versions_TO_book_files_1` FOREIGN KEY (`metadata_version_id`) REFERENCES `metadata_versions` (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `FK_jobs_TO_book_files_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `FK_book_files_TO_export_logs_1` FOREIGN KEY (`book_file_id`) REFERENCES `book_files` (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `FK_users_TO_export_logs_1` FOREIGN KEY (`exported_by`) REFERENCES `users` (`id`);
 ALTER TABLE `notification_logs` ADD CONSTRAINT `FK_users_TO_notification_logs_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
-ALTER TABLE `notification_logs` ADD CONSTRAINT `FK_projects_TO_notification_logs_1` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`);
+ALTER TABLE `notification_logs` ADD CONSTRAINT `FK_books_TO_notification_logs_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
