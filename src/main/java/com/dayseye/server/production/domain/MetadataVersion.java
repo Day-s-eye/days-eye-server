@@ -17,7 +17,7 @@ import org.hibernate.type.SqlTypes;
 
 /**
  * metadata_versions: DAISY 구조(목차·쪽 표시·서지)의 버전. 덮어쓰지 않고 쌓는다.
- * 본문은 S3 projects/{projectId}/metadata/v{version}.json (MetadataDocument 모양). RULE은 워커가 DB에 직접 넣는다.
+ * 본문은 S3 books/{bookId}/metadata/v{version}.json (MetadataDocument 모양). RULE은 워커가 DB에 직접 넣는다.
  */
 @Entity
 @Table(name = "metadata_versions")
@@ -29,8 +29,8 @@ public class MetadataVersion {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "project_id", nullable = false, updatable = false)
-    private Long projectId;
+    @Column(name = "book_id", nullable = false, updatable = false)
+    private Long bookId;
 
     @Column(nullable = false, updatable = false)
     private int version;
@@ -56,10 +56,10 @@ public class MetadataVersion {
     private LocalDateTime createdAt;
 
     /** 검수자가 고친 버전 (수정 API) */
-    public static MetadataVersion human(long projectId, int version, int baseVersion, String s3Key, long userId,
+    public static MetadataVersion human(long bookId, int version, int baseVersion, String s3Key, long userId,
                                         LocalDateTime nowUtc) {
         MetadataVersion metadata = new MetadataVersion();
-        metadata.projectId = projectId;
+        metadata.bookId = bookId;
         metadata.version = version;
         metadata.source = MetadataSource.HUMAN;
         metadata.baseVersion = baseVersion;

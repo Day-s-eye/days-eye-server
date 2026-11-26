@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * PUT /projects/{projectId}/metadata. 정의되지 않은 필드는 400 (명세 additionalProperties: false).
+ * PUT /books/{bookId}/metadata. 정의되지 않은 필드는 400 (명세 additionalProperties: false).
  *
  * @param baseVersion 수정을 시작할 때 본 version
  */

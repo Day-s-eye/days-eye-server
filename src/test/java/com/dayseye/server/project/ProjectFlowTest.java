@@ -19,7 +19,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 4단계 완료 기준을 API만으로: 가입 → 관리자 승인 → 로그인 → 프로젝트 생성 → 목록 → 상세 → 수정 → 표지 → 삭제.
+ * 4단계 완료 기준을 API만으로: 가입 → 관리자 승인 → 로그인 → 프로젝트 생성 → 책 추가 → 목록 → 상세 → 수정 → 표지 → 책 삭제 → 프로젝트 삭제.
  * 승인은 DB가 아니라 관리자 API(첫 관리자 계정)로 한다.
  */
 @IntegrationTest
@@ -48,26 +48,36 @@ class ProjectFlowTest {
                 ApiClient.body(Map.of("role", "PRODUCER", "org", "강서점자도서관")), adminToken);
         assertThat(approved.statusCode()).isEqualTo(200);
 
-        // 3) 로그인 → 4) 프로젝트 생성
+        // 3) 로그인 → 4) 프로젝트 생성 → 5) 책 두 권 추가
         String token = TestAccounts.loginOk(api, account).get("accessToken").asString();
-        HttpResponse<String> created = api.send("POST", TestProjects.PROJECTS,
-                ApiClient.body(Map.of("name", "어린왕자 1차", "bookTitle", "어린 왕자")), token);
+        HttpResponse<String> created = api.send("POST", TestProjects.PROJECTS, ApiClient.body(Map.of("name", "어린왕자 시리즈")), token);
         assertThat(created.statusCode()).isEqualTo(201);
         long projectId = ApiClient.json(created).get("id").asLong();
-        String path = TestProjects.PROJECTS + "/" + projectId;
+        String projectPath = TestProjects.PROJECTS + "/" + projectId;
+        HttpResponse<String> added = api.send("POST", projectPath + "/books", ApiClient.body(Map.of("title", "어린 왕자")), token);
+        assertThat(added.statusCode()).isEqualTo(201);
+        long bookId = ApiClient.json(added).get("id").asLong();
+        String bookPath = TestProjects.BOOKS + "/" + bookId;
+        api.send("POST", projectPath + "/books", ApiClient.body(Map.of("title", "어린 왕자 2")), token);
 
-        // 5) 목록 → 6) 상세 → 7) 수정 (status는 거부)
+        // 6) 목록 → 7) 상세(책 목록) → 8) 책 수정 (status는 거부)
         JsonNode list = ApiClient.json(api.get(TestProjects.PROJECTS, token));
         assertThat(list.get("totalCount").asLong()).isEqualTo(1);
-        assertThat(ApiClient.json(api.get(path, token)).get("status").asString()).isEqualTo("CAPTURING");
-        assertError(api.send("PATCH", path, "{\"status\":\"COMPLETED\"}", token), 400, "INVALID_INPUT");
-        assertThat(ApiClient.json(api.send("PATCH", path, "{\"author\":\"생텍쥐페리\"}", token)).get("author").asString())
+        assertThat(list.get("items").get(0).get("bookCount").asInt()).isEqualTo(2);
+        JsonNode detail = ApiClient.json(api.get(projectPath, token));
+        assertThat(detail.get("books").get(0).get("status").asString()).isEqualTo("CAPTURING");
+        assertThat(ApiClient.json(api.get(bookPath, token)).get("status").asString()).isEqualTo("CAPTURING");
+        assertError(api.send("PATCH", bookPath, "{\"status\":\"COMPLETED\"}", token), 400, "INVALID_INPUT");
+        assertThat(ApiClient.json(api.send("PATCH", bookPath, "{\"author\":\"생텍쥐페리\"}", token)).get("author").asString())
                 .isEqualTo("생텍쥐페리");
 
-        // 8) 표지 업로드 → 9) 삭제 (삭제 표시)
-        assertThat(api.multipart("PUT", path + "/cover", token, "image", "cover.png", "image/png", TestProjects.png())
+        // 9) 표지 업로드 → 10) 책 삭제 → 11) 프로젝트 삭제 (삭제 표시)
+        assertThat(api.multipart("PUT", bookPath + "/cover", token, "image", "cover.png", "image/png", TestProjects.png())
                 .statusCode()).isEqualTo(200);
-        assertThat(api.send("DELETE", path, null, token).statusCode()).isEqualTo(204);
-        assertError(api.get(path, token), 404, "PROJECT_NOT_FOUND");
+        assertThat(api.send("DELETE", bookPath, null, token).statusCode()).isEqualTo(204);
+        assertError(api.get(bookPath, token), 404, "BOOK_NOT_FOUND");
+        assertThat(ApiClient.json(api.get(projectPath, token)).get("bookCount").asInt()).isOne();
+        assertThat(api.send("DELETE", projectPath, null, token).statusCode()).isEqualTo(204);
+        assertError(api.get(projectPath, token), 404, "PROJECT_NOT_FOUND");
     }
 }

@@ -10,12 +10,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 프로젝트 테스트 도우미: 역할별 로그인 사용자 만들기, 프로젝트 만들기,
- * 아직 API가 없는 페이지·작업·메타데이터·완성 파일 행을 DB에 바로 넣기 (5~6단계 전).
+ * 프로젝트·책 테스트 도우미: 역할별 로그인 사용자 만들기, 프로젝트·책 만들기,
+ * 상태를 바로 맞추거나 페이지·작업 행을 DB에 바로 넣기 (단계 API를 거치지 않고 특정 상태를 만들 때).
  */
 public final class TestProjects {
 
     public static final String PROJECTS = "/api/v1/projects";
+    public static final String BOOKS = "/api/v1/books";
 
     private TestProjects() {
     }
@@ -37,30 +38,53 @@ public final class TestProjects {
         return ApiClient.json(response);
     }
 
+    /** 프로젝트만 만든다 (책 없음). 프로젝트 id */
     public static long create(ApiClient api, LoggedIn owner, String name) {
-        return create(api, owner, Map.of("name", name, "bookTitle", name + " 도서")).get("id").asLong();
+        return create(api, owner, Map.of("name", name)).get("id").asLong();
     }
 
-    /** 페이지 행을 상태별로 넣는다 (사진 없이. 업로드 API는 5단계) */
-    public static void insertPages(JdbcTemplate jdbc, long projectId, String status, int count) {
-        Integer maxSeq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) FROM pages WHERE project_id = ?", Integer.class, projectId);
+    public static JsonNode addBook(ApiClient api, LoggedIn owner, long projectId, Map<String, ?> body) {
+        HttpResponse<String> response = api.send("POST", PROJECTS + "/" + projectId + "/books", ApiClient.body(body),
+                owner.accessToken());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        return ApiClient.json(response);
+    }
+
+    /** 프로젝트 안에 책 한 권 추가 (제목 = title). 책 id */
+    public static long addBook(ApiClient api, LoggedIn owner, long projectId, String title) {
+        return addBook(api, owner, projectId, Map.of("title", title)).get("id").asLong();
+    }
+
+    /** 프로젝트(이름 name)를 만들고 책 한 권(제목 "name 도서")을 넣는다. 책 id */
+    public static long book(ApiClient api, LoggedIn owner, String name) {
+        return addBook(api, owner, create(api, owner, name), name + " 도서");
+    }
+
+    public static long projectIdOf(JdbcTemplate jdbc, long bookId) {
+        return jdbc.queryForObject("SELECT project_id FROM books WHERE id = ?", Long.class, bookId);
+    }
+
+    /** 페이지 행을 상태별로 넣는다 (사진 없이) */
+    public static void insertPages(JdbcTemplate jdbc, long bookId, String status, int count) {
+        Integer maxSeq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) FROM pages WHERE book_id = ?", Integer.class, bookId);
         for (int i = 1; i <= count; i++) {
-            jdbc.update("INSERT INTO pages (project_id, seq, status) VALUES (?, ?, ?)", projectId, maxSeq + i, status);
+            jdbc.update("INSERT INTO pages (book_id, seq, status) VALUES (?, ?, ?)", bookId, maxSeq + i, status);
         }
     }
 
     /** 책 단위 작업 행 (METADATA, HWP_EXPORT). createdAtOffsetSeconds로 순서를 정한다 */
-    public static long insertBookJob(JdbcTemplate jdbc, long projectId, String type, String status, String lastError,
+    public static long insertBookJob(JdbcTemplate jdbc, long bookId, String type, String status, String lastError,
                                      int createdAtOffsetSeconds) {
         jdbc.update("""
-                INSERT INTO jobs (type, project_id, status, last_error, created_at)
+                INSERT INTO jobs (type, book_id, status, last_error, created_at)
                 VALUES (?, ?, ?, ?, UTC_TIMESTAMP() + INTERVAL ? SECOND)
-                """, type, projectId, status, lastError, createdAtOffsetSeconds);
-        return jdbc.queryForObject("SELECT MAX(id) FROM jobs WHERE project_id = ?", Long.class, projectId);
+                """, type, bookId, status, lastError, createdAtOffsetSeconds);
+        return jdbc.queryForObject("SELECT MAX(id) FROM jobs WHERE book_id = ?", Long.class, bookId);
     }
 
-    public static void setStatus(JdbcTemplate jdbc, long projectId, String status) {
-        jdbc.update("UPDATE projects SET status = ? WHERE id = ?", status, projectId);
+    /** 책 상태를 바로 바꾼다 */
+    public static void setStatus(JdbcTemplate jdbc, long bookId, String status) {
+        jdbc.update("UPDATE books SET status = ? WHERE id = ?", status, bookId);
     }
 
     /** 1x1 크기 실제 PNG (매직 바이트 확인용) */

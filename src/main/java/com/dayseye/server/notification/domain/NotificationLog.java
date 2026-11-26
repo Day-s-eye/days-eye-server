@@ -40,8 +40,8 @@ public class NotificationLog {
     @Column(nullable = false, length = 255)
     private String email;
 
-    @Column(name = "project_id")
-    private Long projectId;
+    @Column(name = "book_id")
+    private Long bookId;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -60,12 +60,12 @@ public class NotificationLog {
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
 
-    public static NotificationLog pending(NotificationType type, Long userId, String email, Long projectId) {
+    public static NotificationLog pending(NotificationType type, Long userId, String email, Long bookId) {
         NotificationLog log = new NotificationLog();
         log.type = type;
         log.userId = userId;
         log.email = email;
-        log.projectId = projectId;
+        log.bookId = bookId;
         log.status = NotificationStatus.PENDING;
         log.attempts = 0;
         return log;

@@ -65,6 +65,9 @@ public class User {
     @Column(name = "last_login_at")
     private LocalDateTime lastLoginAt;
 
+    @Column(name = "withdrawn_at")
+    private LocalDateTime withdrawnAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -84,6 +87,27 @@ public class User {
 
     public boolean isRejected() {
         return approvalStatus == ApprovalStatus.REJECTED;
+    }
+
+    public boolean isWithdrawn() {
+        return withdrawnAt != null;
+    }
+
+    /**
+     * 회원 탈퇴: 행은 남기고(작업·검수 기록의 참조) 개인정보를 익명 값으로 바꾼다.
+     * 이메일은 UNIQUE라 id를 넣은 주소로 바꿔, 같은 이메일로 바로 다시 가입할 수 있게 한다.
+     */
+    public void withdraw(LocalDateTime nowUtc) {
+        this.name = WITHDRAWN_NAME;
+        this.email = withdrawnEmail(id);
+        this.org = null;
+        this.withdrawnAt = nowUtc;
+    }
+
+    public static final String WITHDRAWN_NAME = "탈퇴한 사용자";
+
+    public static String withdrawnEmail(long userId) {
+        return "withdrawn-" + userId + "@deleted.invalid";
     }
 
     /** 로그인 성공 시각 (로그인 방식과 관계없이 기록) */

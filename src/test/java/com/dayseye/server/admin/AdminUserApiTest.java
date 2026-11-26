@@ -72,7 +72,7 @@ class AdminUserApiTest {
     void 승인하면_역할과_소속이_정해지고_결과_메일을_보내며_바로_제작_담당자로_쓸_수_있다() {
         Account account = TestAccounts.signUp(api);
         String accessToken = TestAccounts.loginOk(api, account).get("accessToken").asString();
-        assertError(api.send("POST", TestProjects.PROJECTS, ApiClient.body(Map.of("name", "n", "bookTitle", "b")), accessToken),
+        assertError(api.send("POST", TestProjects.PROJECTS, ApiClient.body(Map.of("name", "n")), accessToken),
                 403, "NOT_APPROVED");
 
         HttpResponse<String> response = approve(account.userId(), Map.of("role", "PRODUCER", "org", "강서점자도서관"));
@@ -86,7 +86,7 @@ class AdminUserApiTest {
         assertThat(user.get("processedAt").asString()).endsWith("+09:00");
         eventually(() -> mailGateway.sentTo(account.email()).stream().anyMatch(m -> m.subject().contains("가입이 승인되었습니다")));
         // 역할은 요청마다 DB에서 읽으므로 이미 받은 토큰으로도 바로 쓸 수 있다
-        assertThat(api.send("POST", TestProjects.PROJECTS, ApiClient.body(Map.of("name", "n", "bookTitle", "b")), accessToken)
+        assertThat(api.send("POST", TestProjects.PROJECTS, ApiClient.body(Map.of("name", "n")), accessToken)
                 .statusCode()).isEqualTo(201);
     }
 

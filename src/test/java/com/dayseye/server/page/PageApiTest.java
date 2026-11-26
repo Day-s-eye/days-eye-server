@@ -40,19 +40,19 @@ class PageApiTest {
 
     ApiClient api;
     LoggedIn owner;
-    long projectId;
+    long bookId;
 
     @BeforeEach
     void setUp() {
         TestPages.ensureBucket(s3Client);
         api = new ApiClient(environment);
         owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        projectId = TestProjects.create(api, owner, "페이지");
+        bookId = TestProjects.book(api, owner, "페이지");
     }
 
     @Test
     void 업로드는_페이지와_사진_v1과_OCR_작업을_함께_만든다() {
-        JsonNode page = TestPages.uploadOk(api, owner, projectId, 7);
+        JsonNode page = TestPages.uploadOk(api, owner, bookId, 7);
 
         long pageId = page.get("id").asLong();
         assertThat(page.get("seq").asInt()).isEqualTo(7);
@@ -64,7 +64,7 @@ class PageApiTest {
                 JOIN page_images i ON i.id = p.current_image_id WHERE p.id = ?
                 """, pageId);
         assertThat(row).containsEntry("status", "UPLOADED").containsEntry("version", 1)
-                .containsEntry("image_key", "projects/" + projectId + "/pages/" + pageId + "/img/v1/original.jpg")
+                .containsEntry("image_key", "books/" + bookId + "/pages/" + pageId + "/img/v1/original.jpg")
                 .containsEntry("uploaded_by", owner.userId());
         Map<String, Object> job = jdbc.queryForMap("SELECT type, status, page_id, image_id, payload FROM jobs WHERE page_id = ?", pageId);
         assertThat(job).containsEntry("type", "OCR").containsEntry("status", "PENDING");
@@ -73,20 +73,20 @@ class PageApiTest {
 
     @Test
     void png도_올릴_수_있고_원본은_png로_저장한다() {
-        HttpResponse<String> response = TestPages.upload(api, owner.accessToken(), projectId, 1, "page.png", "image/png",
+        HttpResponse<String> response = TestPages.upload(api, owner.accessToken(), bookId, 1, "page.png", "image/png",
                 TestPages.png(300, 400));
 
         assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
         long pageId = ApiClient.json(response).get("id").asLong();
         assertThat(s3Client.headObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET)
-                .key("projects/" + projectId + "/pages/" + pageId + "/img/v1/original.png")).contentType()).isEqualTo("image/png");
+                .key("books/" + bookId + "/pages/" + pageId + "/img/v1/original.png")).contentType()).isEqualTo("image/png");
     }
 
     @Test
     void 같은_순번이면_409와_이미_있는_페이지_정보() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 3).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 3).get("id").asLong();
 
-        HttpResponse<String> response = TestPages.upload(api, owner.accessToken(), projectId, 3, "again.jpg", "image/jpeg",
+        HttpResponse<String> response = TestPages.upload(api, owner.accessToken(), bookId, 3, "again.jpg", "image/jpeg",
                 TestPages.jpeg(100, 100));
 
         ApiAssertions.assertError(response, 409, "SEQ_DUPLICATE");
@@ -96,25 +96,25 @@ class PageApiTest {
         assertThat(body.get("latest").get("seq").asInt()).isEqualTo(3);
         assertThat(body.get("latest").get("imageVersion").asInt()).isEqualTo(1);
         assertThat(body.get("latest").get("uploadedAt").asString()).endsWith("+09:00");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pages WHERE project_id = ?", Integer.class, projectId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pages WHERE book_id = ?", Integer.class, bookId)).isEqualTo(1);
     }
 
     @Test
     void 사진이_아니거나_읽을_수_없으면_400_INVALID_FILE이고_아무것도_남지_않는다() {
-        HttpResponse<String> fakeJpeg = TestPages.upload(api, owner.accessToken(), projectId, 1, "fake.jpg", "image/jpeg",
+        HttpResponse<String> fakeJpeg = TestPages.upload(api, owner.accessToken(), bookId, 1, "fake.jpg", "image/jpeg",
                 TestProjects.jpeg(2048));
-        HttpResponse<String> text = TestPages.upload(api, owner.accessToken(), projectId, 1, "a.jpg", "image/jpeg",
+        HttpResponse<String> text = TestPages.upload(api, owner.accessToken(), bookId, 1, "a.jpg", "image/jpeg",
                 "hello".getBytes(StandardCharsets.UTF_8));
 
         ApiAssertions.assertError(fakeJpeg, 400, "INVALID_FILE");
         ApiAssertions.assertError(text, 400, "INVALID_FILE");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pages WHERE project_id = ?", Integer.class, projectId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pages WHERE book_id = ?", Integer.class, bookId)).isZero();
     }
 
     @Test
     void 입력값이_빠지거나_틀리면_400_INVALID_INPUT() {
         byte[] jpeg = TestPages.jpeg(50, 50);
-        String path = TestPages.pagesPath(projectId);
+        String path = TestPages.pagesPath(bookId);
 
         HttpResponse<String> zeroSeq = api.multipart("POST", path, owner.accessToken(),
                 Map.of("seq", "0", "captureMode", "SINGLE"), "image", "a.jpg", "image/jpeg", jpeg);
@@ -137,29 +137,29 @@ class PageApiTest {
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
         byte[] jpeg = TestPages.jpeg(50, 50);
 
-        ApiAssertions.assertError(TestPages.upload(api, other.accessToken(), projectId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
-        ApiAssertions.assertError(TestPages.upload(api, admin.accessToken(), projectId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
-        ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), 999_999, 1, "a.jpg", "image/jpeg", jpeg), 404, "PROJECT_NOT_FOUND");
+        ApiAssertions.assertError(TestPages.upload(api, other.accessToken(), bookId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
+        ApiAssertions.assertError(TestPages.upload(api, admin.accessToken(), bookId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
+        ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), 999_999, 1, "a.jpg", "image/jpeg", jpeg), 404, "BOOK_NOT_FOUND");
 
-        TestProjects.setStatus(jdbc, projectId, "METADATA_REVIEW");
-        ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), projectId, 1, "a.jpg", "image/jpeg", jpeg), 409, "INVALID_STATE");
+        TestProjects.setStatus(jdbc, bookId, "METADATA_REVIEW");
+        ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), bookId, 1, "a.jpg", "image/jpeg", jpeg), 409, "INVALID_STATE");
     }
 
     @Test
     void 목록은_상태로_거르고_updatedSince_이후_바뀐_페이지만_준다() {
-        long p1 = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
-        long p2 = TestPages.uploadOk(api, owner, projectId, 2).get("id").asLong();
-        TestPages.uploadOk(api, owner, projectId, 3);
+        long p1 = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
+        long p2 = TestPages.uploadOk(api, owner, bookId, 2).get("id").asLong();
+        TestPages.uploadOk(api, owner, bookId, 3);
         jdbc.update("UPDATE pages SET status = 'RETAKE_REQUESTED' WHERE id = ?", p2);
-        jdbc.update("UPDATE pages SET updated_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE project_id = ?", projectId);
+        jdbc.update("UPDATE pages SET updated_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE book_id = ?", bookId);
         jdbc.update("UPDATE pages SET updated_at = UTC_TIMESTAMP() WHERE id = ?", p1);
 
-        JsonNode retakes = ApiClient.json(api.get(TestPages.pagesPath(projectId) + "?status=RETAKE_REQUESTED", owner.accessToken()));
-        JsonNode two = ApiClient.json(api.get(TestPages.pagesPath(projectId) + "?status=RETAKE_REQUESTED&status=UPLOADED",
+        JsonNode retakes = ApiClient.json(api.get(TestPages.pagesPath(bookId) + "?status=RETAKE_REQUESTED", owner.accessToken()));
+        JsonNode two = ApiClient.json(api.get(TestPages.pagesPath(bookId) + "?status=RETAKE_REQUESTED&status=UPLOADED",
                 owner.accessToken()));
-        JsonNode all = ApiClient.json(api.get(TestPages.pagesPath(projectId), owner.accessToken()));
+        JsonNode all = ApiClient.json(api.get(TestPages.pagesPath(bookId), owner.accessToken()));
         String since = URLEncoder.encode(all.get("serverTime").asString(), StandardCharsets.UTF_8);
-        JsonNode changed = ApiClient.json(api.get(TestPages.pagesPath(projectId) + "?updatedSince=" + since, owner.accessToken()));
+        JsonNode changed = ApiClient.json(api.get(TestPages.pagesPath(bookId) + "?updatedSince=" + since, owner.accessToken()));
 
         assertThat(retakes.get("items")).hasSize(1);
         assertThat(retakes.get("items").get(0).get("id").asLong()).isEqualTo(p2);
@@ -173,14 +173,14 @@ class PageApiTest {
 
     @Test
     void 목록의_잘못된_조건은_400() {
-        ApiAssertions.assertError(api.get(TestPages.pagesPath(projectId) + "?status=DONE", owner.accessToken()), 400, "INVALID_INPUT");
-        ApiAssertions.assertError(api.get(TestPages.pagesPath(projectId) + "?updatedSince=yesterday", owner.accessToken()),
+        ApiAssertions.assertError(api.get(TestPages.pagesPath(bookId) + "?status=DONE", owner.accessToken()), 400, "INVALID_INPUT");
+        ApiAssertions.assertError(api.get(TestPages.pagesPath(bookId) + "?updatedSince=yesterday", owner.accessToken()),
                 400, "INVALID_INPUT");
     }
 
     @Test
     void 페이지가_없으면_빈_목록() {
-        JsonNode list = ApiClient.json(api.get(TestPages.pagesPath(projectId), owner.accessToken()));
+        JsonNode list = ApiClient.json(api.get(TestPages.pagesPath(bookId), owner.accessToken()));
 
         assertThat(list.get("items")).isEmpty();
         assertThat(list.get("progress").get("percent").asInt()).isZero();
@@ -188,28 +188,28 @@ class PageApiTest {
 
     @Test
     void 보기는_주인과_관리자만_삭제된_프로젝트의_페이지는_404() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
 
-        ApiAssertions.assertError(api.get(TestPages.pagesPath(projectId), other.accessToken()), 403, "FORBIDDEN");
+        ApiAssertions.assertError(api.get(TestPages.pagesPath(bookId), other.accessToken()), 403, "FORBIDDEN");
         ApiAssertions.assertError(api.get(TestPages.pagePath(pageId), other.accessToken()), 403, "FORBIDDEN");
         ApiAssertions.assertError(api.get(TestPages.pagePath(pageId) + "/texts", other.accessToken()), 403, "FORBIDDEN");
-        assertThat(api.get(TestPages.pagesPath(projectId), admin.accessToken()).statusCode()).isEqualTo(200);
+        assertThat(api.get(TestPages.pagesPath(bookId), admin.accessToken()).statusCode()).isEqualTo(200);
         assertThat(api.get(TestPages.pagePath(pageId), admin.accessToken()).statusCode()).isEqualTo(200);
         assertThat(api.get(TestPages.pagePath(pageId) + "/texts", admin.accessToken()).statusCode()).isEqualTo(200);
         ApiAssertions.assertError(api.get(TestPages.pagePath(999_999), owner.accessToken()), 404, "PAGE_NOT_FOUND");
 
-        assertThat(api.send("DELETE", TestProjects.PROJECTS + "/" + projectId, null, owner.accessToken()).statusCode()).isEqualTo(204);
+        assertThat(api.send("DELETE", TestProjects.BOOKS + "/" + bookId, null, owner.accessToken()).statusCode()).isEqualTo(204);
         ApiAssertions.assertError(api.get(TestPages.pagePath(pageId), owner.accessToken()), 404, "PAGE_NOT_FOUND");
-        ApiAssertions.assertError(api.get(TestPages.pagesPath(projectId), owner.accessToken()), 404, "PROJECT_NOT_FOUND");
+        ApiAssertions.assertError(api.get(TestPages.pagesPath(bookId), owner.accessToken()), 404, "BOOK_NOT_FOUND");
         ApiAssertions.assertError(TestPages.replace(api, owner.accessToken(), pageId, TestPages.jpeg(50, 50)), 404, "PAGE_NOT_FOUND");
     }
 
     @Test
     void 재촬영은_진행_중_작업을_취소하고_시도_이력을_닫는다() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
-        FakeWorker worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-replace", projectId);
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
+        FakeWorker worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-replace", bookId);
         FakeWorker.Claimed running = worker.claim("OCR").orElseThrow();
 
         HttpResponse<String> response = TestPages.replace(api, owner.accessToken(), pageId, TestPages.jpeg(64, 64));
@@ -225,12 +225,12 @@ class PageApiTest {
 
     @Test
     void 재촬영도_주인만_촬영_단계에서만() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
 
         ApiAssertions.assertError(TestPages.replace(api, other.accessToken(), pageId, TestPages.jpeg(50, 50)), 403, "FORBIDDEN");
         ApiAssertions.assertError(TestPages.replace(api, owner.accessToken(), pageId, TestProjects.jpeg(10)), 400, "INVALID_FILE");
-        TestProjects.setStatus(jdbc, projectId, "METADATA_RUNNING");
+        TestProjects.setStatus(jdbc, bookId, "METADATA_RUNNING");
         ApiAssertions.assertError(TestPages.replace(api, owner.accessToken(), pageId, TestPages.jpeg(50, 50)), 409, "INVALID_STATE");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM page_images WHERE page_id = ?", Integer.class, pageId)).isEqualTo(1);
     }

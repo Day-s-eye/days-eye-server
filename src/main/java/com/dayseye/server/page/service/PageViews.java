@@ -62,13 +62,13 @@ public class PageViews {
     }
 
     /** 여러 페이지 (현재 사진과 작업을 한 번에 읽는다) */
-    public List<PageSummary> summaries(long projectId, List<Page> pages) {
+    public List<PageSummary> summaries(long bookId, List<Page> pages) {
         if (pages.isEmpty()) {
             return List.of();
         }
         Map<Long, PageImage> images = pageImageRepository.findAllById(pages.stream().map(Page::getCurrentImageId).toList())
                 .stream().collect(Collectors.toMap(PageImage::getId, Function.identity()));
-        Map<Long, JobSummary> jobs = jobRepository.findLatestPageJobs(projectId);
+        Map<Long, JobSummary> jobs = jobRepository.findLatestPageJobs(bookId);
         return pages.stream()
                 .map(p -> summary(p, images.get(p.getCurrentImageId()), toPageJob(jobs.get(p.getId()))))
                 .toList();
@@ -97,11 +97,11 @@ public class PageViews {
         PageImageInfo imageInfo = new PageImageInfo(image.getVersion(), storage.presignGet(image.getImageKey()).url(),
                 storage.presignGet(image.getThumbKey()).url(), image.getCaptureMode(), users.get(image.getUploadedBy()),
                 UtcTime.toSeoul(image.getCreatedAt()));
-        Long prev = pageRepository.findFirstByProjectIdAndSeqLessThanOrderBySeqDesc(page.getProjectId(), page.getSeq())
+        Long prev = pageRepository.findFirstByBookIdAndSeqLessThanOrderBySeqDesc(page.getBookId(), page.getSeq())
                 .map(Page::getId).orElse(null);
-        Long next = pageRepository.findFirstByProjectIdAndSeqGreaterThanOrderBySeqAsc(page.getProjectId(), page.getSeq())
+        Long next = pageRepository.findFirstByBookIdAndSeqGreaterThanOrderBySeqAsc(page.getBookId(), page.getSeq())
                 .map(Page::getId).orElse(null);
-        return new PageDetail(page.getId(), page.getProjectId(), page.getSeq(), page.getStatus(), page.getReviewResult(),
+        return new PageDetail(page.getId(), page.getBookId(), page.getSeq(), page.getStatus(), page.getReviewResult(),
                 page.getReviewedBy() == null ? null : users.get(page.getReviewedBy()), UtcTime.toSeoul(page.getReviewedAt()),
                 page.getDetectedPageNo(), page.isProofSkipped(), imageInfo,
                 text(ocr, imageVersions, users), text(proof, imageVersions, users), text(latest, imageVersions, users),

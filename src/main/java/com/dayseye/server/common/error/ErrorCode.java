@@ -33,6 +33,7 @@ public enum ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다"),
     EMAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "등록되지 않은 이메일입니다"),
     PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다"),
+    BOOK_NOT_FOUND(HttpStatus.NOT_FOUND, "책을 찾을 수 없습니다"),
     PAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "페이지를 찾을 수 없습니다"),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다"),
     JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "작업을 찾을 수 없습니다"),
@@ -54,6 +55,7 @@ public enum ErrorCode {
     NOT_COMPLETED(HttpStatus.CONFLICT, "최종 승인이 끝나지 않은 도서입니다"),
     ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 승인 또는 반려된 사용자입니다"),
     JOB_NOT_RETRYABLE(HttpStatus.CONFLICT, "다시 처리할 수 없는 작업입니다"),
+    LAST_ADMIN(HttpStatus.CONFLICT, "마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요"),
 
     // 423
     ACCOUNT_LOCKED(HttpStatus.LOCKED, "로그인 시도가 많아 잠시 잠겼습니다"),

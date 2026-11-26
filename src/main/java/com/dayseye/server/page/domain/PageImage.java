@@ -17,7 +17,7 @@ import org.hibernate.type.SqlTypes;
 
 /**
  * page_images: 한 쪽을 찍은 사진. 재촬영하면 버전(1, 2, …)이 늘고 이전 사진은 이력으로 남는다 (바꾸지 않음).
- * S3 키: projects/{projectId}/pages/{pageId}/img/v{version}/original.{jpg|png}, thumb.jpg
+ * S3 키: books/{bookId}/pages/{pageId}/img/v{version}/original.{jpg|png}, thumb.jpg
  */
 @Entity
 @Table(name = "page_images")

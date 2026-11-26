@@ -27,13 +27,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
-    /** 가입 승인 요청 메일을 받을 사람: 승인된 관리자 전원 */
-    List<User> findAllByApprovalStatusAndRole(ApprovalStatus approvalStatus, UserRole role);
+    /** 가입 승인 요청·작업 실패 메일을 받을 사람: 승인된 관리자 전원 (탈퇴한 사람 제외) */
+    List<User> findAllByApprovalStatusAndRoleAndWithdrawnAtIsNull(ApprovalStatus approvalStatus, UserRole role);
 
-    /** 관리자 사용자 목록: 승인 상태로 거르고, pattern이 있으면 이름·이메일·소속에서 부분 일치 */
+    /** 마지막 관리자 확인용: 승인된 관리자 수 (탈퇴한 사람 제외) */
+    long countByApprovalStatusAndRoleAndWithdrawnAtIsNull(ApprovalStatus approvalStatus, UserRole role);
+
+    /** 탈퇴 전에 사용자 행을 잠근다 (같은 사람의 동시 요청, 마지막 관리자 확인) */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findForUpdateById(@Param("id") long id);
+
+    /** 관리자 사용자 목록: 승인 상태로 거르고 (탈퇴한 사람 제외), pattern이 있으면 이름·이메일·소속에서 부분 일치 */
     @Query("""
             select u from User u
-            where u.approvalStatus = :status
+            where u.approvalStatus = :status and u.withdrawnAt is null
               and (:pattern is null
                    or u.name like :pattern escape '!'
                    or u.email like :pattern escape '!'

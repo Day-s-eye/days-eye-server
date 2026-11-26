@@ -19,7 +19,7 @@ import org.hibernate.type.SqlTypes;
 /**
  * page_texts: 사진에서 나온 텍스트의 버전. 덮어쓰지 않고 쌓는다 (OCR → PROOF → HUMAN …).
  * - 버전은 페이지 안에서 1부터 (재촬영해도 이어짐). 어느 사진에서 나온 것인지는 image_id
- * - 본문(md)은 S3: projects/{projectId}/pages/{pageId}/texts/v{version}.md
+ * - 본문(md)은 S3: books/{bookId}/pages/{pageId}/texts/v{version}.md
  * - OCR·PROOF는 워커가 DB에 직접 넣고, 서버는 HUMAN만 만든다
  */
 @Entity

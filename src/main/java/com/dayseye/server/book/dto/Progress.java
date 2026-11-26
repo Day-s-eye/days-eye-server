@@ -1,4 +1,4 @@
-package com.dayseye.server.project.dto;
+package com.dayseye.server.book.dto;
 
 /**
  * 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. 저장하지 않고 페이지 상태 집계로 계산한다.

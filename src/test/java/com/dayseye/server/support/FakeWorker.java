@@ -26,33 +26,33 @@ public class FakeWorker {
     private final TransactionTemplate tx;
     private final S3Client s3;
     private final String workerId;
-    private final long projectId;
+    private final long bookId;
 
     /**
-     * @param projectId 테스트끼리 같은 DB를 쓰므로 이 프로젝트의 작업만 가져간다 (실제 워커에는 없는 조건)
+     * @param bookId 테스트끼리 같은 DB를 쓰므로 이 책의 작업만 가져간다 (실제 워커에는 없는 조건)
      */
-    public FakeWorker(JdbcTemplate jdbc, TransactionTemplate tx, S3Client s3, String workerId, long projectId) {
+    public FakeWorker(JdbcTemplate jdbc, TransactionTemplate tx, S3Client s3, String workerId, long bookId) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.s3 = s3;
         this.workerId = workerId;
-        this.projectId = projectId;
+        this.bookId = bookId;
     }
 
     /** 선점한 작업. attemptNo는 완료·실패 보고 때 내 작업인지 확인하는 번호 */
-    public record Claimed(long jobId, long projectId, Long pageId, Long imageId, int attemptNo) {
+    public record Claimed(long jobId, long bookId, Long pageId, Long imageId, int attemptNo) {
     }
 
     /** 가장 오래된 대기 작업 하나를 선점한다 */
     public Optional<Claimed> claim(String type) {
         return Optional.ofNullable(tx.execute(status -> {
             List<Map<String, Object>> rows = jdbc.queryForList("""
-                    SELECT id, project_id, page_id, image_id, attempts FROM jobs
+                    SELECT id, book_id, page_id, image_id, attempts FROM jobs
                     WHERE type = ? AND status = 'PENDING' AND attempts < max_attempts AND available_at <= UTC_TIMESTAMP()
-                      AND project_id = ?
+                      AND book_id = ?
                     ORDER BY created_at, id LIMIT 1
                     FOR UPDATE SKIP LOCKED
-                    """, type, projectId);
+                    """, type, bookId);
             if (rows.isEmpty()) {
                 return null;
             }
@@ -67,7 +67,7 @@ public class FakeWorker {
                     """, workerId, id);
             jdbc.update("INSERT INTO job_attempts (job_id, attempt_no, worker_id, started_at) VALUES (?, ?, ?, UTC_TIMESTAMP())",
                     id, attemptNo, workerId);
-            return new Claimed(id, ((Number) row.get("project_id")).longValue(), toLong(row.get("page_id")),
+            return new Claimed(id, ((Number) row.get("book_id")).longValue(), toLong(row.get("page_id")),
                     toLong(row.get("image_id")), attemptNo);
         }));
     }
@@ -123,26 +123,26 @@ public class FakeWorker {
             """;
 
     /**
-     * 메타데이터 완료: metadata/v{n}.json 저장 → metadata_versions(RULE) → 프로젝트 METADATA_REVIEW → 작업 DONE (한 트랜잭션).
-     * 잠금 순서: projects → jobs
+     * 메타데이터 완료: metadata/v{n}.json 저장 → metadata_versions(RULE) → 책 METADATA_REVIEW → 작업 DONE (한 트랜잭션).
+     * 잠금 순서: books → jobs
      */
     public boolean completeMetadata(Claimed job, String documentJson) {
         Boolean done = tx.execute(status -> {
-            jdbc.queryForMap("SELECT id FROM projects WHERE id = ? FOR UPDATE", job.projectId());
+            jdbc.queryForMap("SELECT id FROM books WHERE id = ? FOR UPDATE", job.bookId());
             if (!lockMine(job)) {
                 status.setRollbackOnly();
                 return false;
             }
-            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM metadata_versions WHERE project_id = ?",
-                    Integer.class, job.projectId());
-            String key = "projects/" + job.projectId() + "/metadata/v" + version + ".json";
+            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM metadata_versions WHERE book_id = ?",
+                    Integer.class, job.bookId());
+            String key = "books/" + job.bookId() + "/metadata/v" + version + ".json";
             s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("application/json"),
                     RequestBody.fromString(documentJson, StandardCharsets.UTF_8));
             jdbc.update("""
-                    INSERT INTO metadata_versions (project_id, version, source, s3_key, job_id, created_at)
+                    INSERT INTO metadata_versions (book_id, version, source, s3_key, job_id, created_at)
                     VALUES (?, ?, 'RULE', ?, ?, UTC_TIMESTAMP())
-                    """, job.projectId(), version, key, job.jobId());
-            jdbc.update("UPDATE projects SET status = 'METADATA_REVIEW' WHERE id = ? AND status = 'METADATA_RUNNING'", job.projectId());
+                    """, job.bookId(), version, key, job.jobId());
+            jdbc.update("UPDATE books SET status = 'METADATA_REVIEW' WHERE id = ? AND status = 'METADATA_RUNNING'", job.bookId());
             finish(job, key);
             return true;
         });
@@ -150,33 +150,34 @@ public class FakeWorker {
     }
 
     /**
-     * HWP 변환 완료: books/v{n}.hwpx 저장 → book_files → 프로젝트 FINAL_REVIEW → 변환 완료 알림 행(BUILD_DONE, PENDING) → 작업 DONE.
+     * HWP 변환 완료: books/{id}/files/v{n}.hwpx 저장 → book_files → 책 FINAL_REVIEW → 변환 완료 알림 행(BUILD_DONE, PENDING) → 작업 DONE.
      * 메일은 서버(WorkerMailRelay)가 가져가 보낸다
      */
     public boolean completeHwp(Claimed job) {
         Boolean done = tx.execute(status -> {
-            Map<String, Object> project = jdbc.queryForMap("SELECT id, owner_id FROM projects WHERE id = ? FOR UPDATE", job.projectId());
+            jdbc.queryForMap("SELECT id FROM books WHERE id = ? FOR UPDATE", job.bookId());
             if (!lockMine(job)) {
                 status.setRollbackOnly();
                 return false;
             }
             long metadataVersionId = jdbc.queryForObject(
                     "SELECT CAST(JSON_EXTRACT(payload, '$.metadataVersionId') AS UNSIGNED) FROM jobs WHERE id = ?", Long.class, job.jobId());
-            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM book_files WHERE project_id = ?",
-                    Integer.class, job.projectId());
-            String key = "projects/" + job.projectId() + "/books/v" + version + ".hwpx";
+            int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM book_files WHERE book_id = ?",
+                    Integer.class, job.bookId());
+            String key = "books/" + job.bookId() + "/files/v" + version + ".hwpx";
             s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("application/octet-stream"),
                     RequestBody.fromString("PK fake hwpx v" + version, StandardCharsets.UTF_8));
             jdbc.update("""
-                    INSERT INTO book_files (project_id, version, metadata_version_id, format, s3_key, job_id, created_at)
+                    INSERT INTO book_files (book_id, version, metadata_version_id, format, s3_key, job_id, created_at)
                     VALUES (?, ?, ?, 'HWPX', ?, ?, UTC_TIMESTAMP())
-                    """, job.projectId(), version, metadataVersionId, key, job.jobId());
-            jdbc.update("UPDATE projects SET status = 'FINAL_REVIEW' WHERE id = ? AND status = 'CONVERTING'", job.projectId());
-            long ownerId = ((Number) project.get("owner_id")).longValue();
+                    """, job.bookId(), version, metadataVersionId, key, job.jobId());
+            jdbc.update("UPDATE books SET status = 'FINAL_REVIEW' WHERE id = ? AND status = 'CONVERTING'", job.bookId());
             jdbc.update("""
-                    INSERT INTO notification_logs (type, user_id, email, project_id, status)
-                    SELECT 'BUILD_DONE', id, email, ?, 'PENDING' FROM users WHERE id = ?
-                    """, job.projectId(), ownerId);
+                    INSERT INTO notification_logs (type, user_id, email, book_id, status)
+                    SELECT 'BUILD_DONE', u.id, u.email, b.id, 'PENDING'
+                    FROM books b JOIN projects p ON p.id = b.project_id JOIN users u ON u.id = p.owner_id
+                    WHERE b.id = ? AND u.withdrawn_at IS NULL
+                    """, job.bookId());
             finish(job, key);
             return true;
         });
@@ -214,16 +215,16 @@ public class FakeWorker {
     private boolean completePageJob(Claimed job, String kind, String text, String confidence, String nextStatus,
                                     String detectedPageNo, boolean enqueueProofread) {
         Boolean done = tx.execute(status -> {
-            // 잠금 순서: pages → jobs (서버 API의 projects → pages → jobs와 같은 방향)
+            // 잠금 순서: pages → jobs (서버 API의 projects → books → pages → jobs와 같은 방향)
             Map<String, Object> page = jdbc.queryForMap(
-                    "SELECT id, project_id, current_image_id FROM pages WHERE id = ? FOR UPDATE", job.pageId());
+                    "SELECT id, book_id, current_image_id FROM pages WHERE id = ? FOR UPDATE", job.pageId());
             if (!lockMine(job) || !job.imageId().equals(toLong(page.get("current_image_id")))) {
                 status.setRollbackOnly();
                 return false;
             }
             int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM page_texts WHERE page_id = ?",
                     Integer.class, job.pageId());
-            String key = "projects/" + job.projectId() + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
+            String key = "books/" + job.bookId() + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
             s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("text/markdown; charset=utf-8"),
                     RequestBody.fromString(text, StandardCharsets.UTF_8));
             jdbc.update("""
@@ -237,9 +238,9 @@ public class FakeWorker {
             }
             if (enqueueProofread) {
                 jdbc.update("""
-                        INSERT INTO jobs (type, project_id, page_id, image_id, payload)
+                        INSERT INTO jobs (type, book_id, page_id, image_id, payload)
                         VALUES ('PROOFREAD', ?, ?, ?, JSON_OBJECT('textVersion', ?))
-                        """, job.projectId(), job.pageId(), job.imageId(), version);
+                        """, job.bookId(), job.pageId(), job.imageId(), version);
             }
             jdbc.update("""
                     UPDATE job_attempts SET result = 'SUCCESS', finished_at = UTC_TIMESTAMP()

@@ -1,4 +1,4 @@
-package com.dayseye.server.project.dto;
+package com.dayseye.server.book.dto;
 
 import com.dayseye.server.job.domain.JobStatus;
 import com.dayseye.server.job.domain.JobType;
@@ -8,5 +8,5 @@ import com.dayseye.server.job.domain.JobType;
  *
  * @param lastError 실패했을 때 사유 (FAILED일 때만, 아니면 null)
  */
-public record ProjectJob(JobType type, JobStatus status, String lastError) {
+public record BookJob(JobType type, JobStatus status, String lastError) {
 }

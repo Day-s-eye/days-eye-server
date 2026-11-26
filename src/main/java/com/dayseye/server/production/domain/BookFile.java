@@ -17,7 +17,7 @@ import org.hibernate.type.SqlTypes;
 
 /**
  * book_files: 완성 도서 파일(HWP·HWPX). 변환할 때마다 버전이 늘어난다. 워커가 DB에 직접 넣고 서버는 읽기만 한다.
- * S3 키는 워커가 정한다 (projects/{projectId}/books/v{version}.hwpx, HWP면 .hwp).
+ * S3 키는 워커가 정한다 (books/{bookId}/files/v{version}.hwpx, HWP면 .hwp).
  */
 @Entity
 @Table(name = "book_files")
@@ -29,8 +29,8 @@ public class BookFile {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "project_id", nullable = false, updatable = false)
-    private Long projectId;
+    @Column(name = "book_id", nullable = false, updatable = false)
+    private Long bookId;
 
     @Column(nullable = false, updatable = false)
     private int version;

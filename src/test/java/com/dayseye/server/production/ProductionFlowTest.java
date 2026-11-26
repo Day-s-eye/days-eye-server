@@ -57,13 +57,13 @@ class ProductionFlowTest {
         ApiClient api = new ApiClient(environment);
         LoggedIn owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
-        long projectId = TestProjects.create(api, owner, "완주");
-        String base = TestProjects.PROJECTS + "/" + projectId;
-        FakeWorker worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-book", projectId);
+        long bookId = TestProjects.book(api, owner, "완주");
+        String base = TestProjects.BOOKS + "/" + bookId;
+        FakeWorker worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-book", bookId);
 
         // 촬영·검수: 2쪽 모두 O
-        long p1 = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
-        long p2 = TestPages.uploadOk(api, owner, projectId, 2).get("id").asLong();
+        long p1 = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
+        long p2 = TestPages.uploadOk(api, owner, bookId, 2).get("id").asLong();
         worker.processAllPageJobs();
         for (long pageId : new long[] {p1, p2}) {
             send(api, owner, "POST", TestPages.pagePath(pageId) + "/review", Map.of("result", "O"), 200);
@@ -72,10 +72,10 @@ class ProductionFlowTest {
 
         // 1) 검증 완료 → METADATA_RUNNING + 메타데이터 작업. 이후 업로드는 막힘
         JsonNode accepted = send(api, owner, "POST", base + "/verify-complete", null, 202);
-        assertThat(accepted.get("projectStatus").asString()).isEqualTo("METADATA_RUNNING");
+        assertThat(accepted.get("bookStatus").asString()).isEqualTo("METADATA_RUNNING");
         assertThat(accepted.get("job").get("type").asString()).isEqualTo("METADATA");
         assertThat(accepted.get("job").get("status").asString()).isEqualTo("PENDING");
-        ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), projectId, 3, "a.jpg", "image/jpeg",
+        ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), bookId, 3, "a.jpg", "image/jpeg",
                 TestPages.jpeg(50, 50)), 409, "INVALID_STATE");
         JsonNode processing = get(api, owner, base + "/metadata");
         assertThat(processing.get("status").asString()).isEqualTo("PROCESSING");
@@ -109,11 +109,11 @@ class ProductionFlowTest {
 
         // 4) 변환 요청 → CONVERTING. 워커가 완성 파일 v1 → FINAL_REVIEW + 변환 완료 메일
         JsonNode building = send(api, owner, "POST", base + "/build", null, 202);
-        assertThat(building.get("projectStatus").asString()).isEqualTo("CONVERTING");
+        assertThat(building.get("bookStatus").asString()).isEqualTo("CONVERTING");
         assertThat(building.get("job").get("type").asString()).isEqualTo("HWP_EXPORT");
         ApiAssertions.assertError(api.send("POST", base + "/build", null, owner.accessToken()), 409, "INVALID_STATE");
-        assertThat(jdbc.queryForObject("SELECT JSON_EXTRACT(payload, '$.metadataVersion') FROM jobs WHERE project_id = ? AND type = 'HWP_EXPORT'",
-                Integer.class, projectId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT JSON_EXTRACT(payload, '$.metadataVersion') FROM jobs WHERE book_id = ? AND type = 'HWP_EXPORT'",
+                Integer.class, bookId)).isEqualTo(2);
         assertThat(worker.completeHwp(worker.claim("HWP_EXPORT").orElseThrow())).isTrue();
         String ownerEmail = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, owner.userId());
         assertThat(workerMailRelay.relayPending()).isPositive();
@@ -143,7 +143,7 @@ class ProductionFlowTest {
         assertThat(export.get("fileName").asString()).isEqualTo("완주 도서.hwpx");
         assertThat(export.get("format").asString()).isEqualTo("HWPX");
         assertThat(export.get("version").asInt()).isEqualTo(2);
-        assertThat(export.get("downloadUrl").asString()).contains("books/v2.hwpx").contains("response-content-disposition");
+        assertThat(export.get("downloadUrl").asString()).contains("files/v2.hwpx").contains("response-content-disposition");
         HttpResponse<String> download = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create(export.get("downloadUrl").asString())).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(download.statusCode()).isEqualTo(200);
@@ -151,8 +151,8 @@ class ProductionFlowTest {
         assertThat(download.headers().firstValue("Content-Disposition").orElse("")).contains("attachment");
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM export_logs e JOIN book_files b ON b.id = e.book_file_id
-                WHERE b.project_id = ? AND e.exported_by = ?
-                """, Integer.class, projectId, owner.userId())).isEqualTo(1);
+                WHERE b.book_id = ? AND e.exported_by = ?
+                """, Integer.class, bookId, owner.userId())).isEqualTo(1);
     }
 
     private static JsonNode get(ApiClient api, LoggedIn user, String path) {

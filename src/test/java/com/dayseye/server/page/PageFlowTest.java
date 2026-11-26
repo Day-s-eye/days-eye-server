@@ -45,12 +45,12 @@ class PageFlowTest {
         TestPages.ensureBucket(s3Client);
         ApiClient api = new ApiClient(environment);
         LoggedIn owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        long projectId = TestProjects.create(api, owner, "한바퀴");
-        FakeWorker worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-flow", projectId);
+        long bookId = TestProjects.book(api, owner, "한바퀴");
+        FakeWorker worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-flow", bookId);
 
         // 1) 업로드 2쪽: UPLOADED, OCR 대기
-        JsonNode first = TestPages.uploadOk(api, owner, projectId, 1);
-        JsonNode second = TestPages.uploadOk(api, owner, projectId, 2);
+        JsonNode first = TestPages.uploadOk(api, owner, bookId, 1);
+        JsonNode second = TestPages.uploadOk(api, owner, bookId, 2);
         long page1 = first.get("id").asLong();
         long page2 = second.get("id").asLong();
         assertThat(first.get("status").asString()).isEqualTo("UPLOADED");
@@ -58,8 +58,8 @@ class PageFlowTest {
         assertThat(first.get("processing").get("type").asString()).isEqualTo("OCR");
         assertThat(first.get("processing").get("status").asString()).isEqualTo("PENDING");
         assertThat(first.get("thumbUrl").asString()).contains("thumb.jpg").contains("X-Amz-Expires=300");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE project_id = ? AND type = 'OCR' AND status = 'PENDING'",
-                Integer.class, projectId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND type = 'OCR' AND status = 'PENDING'",
+                Integer.class, bookId)).isEqualTo(2);
         HttpResponse<byte[]> thumb = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create(first.get("thumbUrl").asString())).build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(thumb.statusCode()).isEqualTo(200);
@@ -120,11 +120,11 @@ class PageFlowTest {
         assertThat(again.get("latestText").get("version").asInt()).isEqualTo(4);
         assertThat(again.get("latestText").get("imageVersion").asInt()).isEqualTo(2);
 
-        JsonNode list = get(api, owner, TestPages.pagesPath(projectId));
+        JsonNode list = get(api, owner, TestPages.pagesPath(bookId));
         assertThat(list.get("items")).hasSize(2);
         assertThat(list.get("progress").get("verifiedPages").asInt()).isEqualTo(1);
         assertThat(s3Client.headObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET)
-                .key("projects/" + projectId + "/pages/" + page1 + "/img/v2/original.jpg")).contentLength()).isPositive();
+                .key("books/" + bookId + "/pages/" + page1 + "/img/v2/original.jpg")).contentLength()).isPositive();
     }
 
     private static JsonNode get(ApiClient api, LoggedIn user, String path) {

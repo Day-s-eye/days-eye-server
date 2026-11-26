@@ -9,7 +9,6 @@ import com.dayseye.server.common.util.UtcTime;
 import com.dayseye.server.job.domain.JobStatus;
 import com.dayseye.server.job.domain.JobType;
 import com.dayseye.server.job.repository.JobRepository;
-import com.dayseye.server.page.service.PageAccess;
 import com.dayseye.server.production.domain.MetadataVersion;
 import com.dayseye.server.production.dto.MetadataBlock;
 import com.dayseye.server.production.dto.MetadataDocument;
@@ -17,9 +16,10 @@ import com.dayseye.server.production.dto.MetadataLatest;
 import com.dayseye.server.production.dto.MetadataResponse;
 import com.dayseye.server.production.dto.MetadataStatus;
 import com.dayseye.server.production.repository.MetadataVersionRepository;
-import com.dayseye.server.project.domain.Project;
-import com.dayseye.server.project.domain.ProjectStatus;
-import com.dayseye.server.project.dto.ProjectJob;
+import com.dayseye.server.book.domain.Book;
+import com.dayseye.server.book.service.BookAccess;
+import com.dayseye.server.book.domain.BookStatus;
+import com.dayseye.server.book.dto.BookJob;
 import com.dayseye.server.user.dto.UserRef;
 import com.dayseye.server.user.repository.UserRepository;
 import java.time.Clock;
@@ -40,14 +40,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * DAISY 구조(메타데이터): 조회(없으면 처리 상태), 수정(HUMAN 새 버전).
- * 본문은 S3 projects/{projectId}/metadata/v{version}.json (MetadataDocument 모양, 워커도 같은 모양으로 쓴다).
+ * 본문은 S3 books/{bookId}/metadata/v{version}.json (MetadataDocument 모양, 워커도 같은 모양으로 쓴다).
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class MetadataService {
 
-    private final PageAccess access;
+    private final BookAccess access;
     private final MetadataVersionRepository metadataVersionRepository;
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
@@ -60,11 +60,11 @@ public class MetadataService {
      * PROCESSING(대기·진행 중)·FAILED, 작업도 없으면 NOT_STARTED.
      */
     @Transactional(readOnly = true)
-    public MetadataResponse get(AuthUser user, long projectId) {
-        Project project = access.findProjectForViewer(user, projectId);
-        return metadataVersionRepository.findFirstByProjectIdOrderByVersionDesc(project.getId())
+    public MetadataResponse get(AuthUser user, long bookId) {
+        Book book = access.findForViewer(user, bookId).book();
+        return metadataVersionRepository.findFirstByBookIdOrderByVersionDesc(book.getId())
                 .map(this::ready)
-                .orElseGet(() -> notReady(project.getId()));
+                .orElseGet(() -> notReady(book.getId()));
     }
 
     /**
@@ -72,13 +72,11 @@ public class MetadataService {
      * 기준 버전과 달라진 블록(새 블록 포함)은 editedByHuman=true, 그대로인 블록은 기준 버전의 값을 유지한다 (요청 값은 무시).
      */
     @Transactional
-    public MetadataResponse update(AuthUser user, long projectId, int baseVersion, MetadataDocument document) {
-        Project project = access.lockProjectForOwner(user, projectId);
-        if (project.getStatus() != ProjectStatus.METADATA_REVIEW) {
-            throw new BusinessException(ErrorCode.INVALID_STATE);
-        }
+    public MetadataResponse update(AuthUser user, long bookId, int baseVersion, MetadataDocument document) {
+        Book book = access.lockForOwner(user, bookId).book();
+        BookAccess.requireStatus(book, BookStatus.METADATA_REVIEW);
         requireUniqueBlockIds(document);
-        MetadataVersion latest = metadataVersionRepository.findFirstByProjectIdOrderByVersionDesc(projectId)
+        MetadataVersion latest = metadataVersionRepository.findFirstByBookIdOrderByVersionDesc(bookId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.METADATA_NOT_READY));
         if (latest.getVersion() != baseVersion) {
             throw ConflictWithLatestException.of(ErrorCode.VERSION_CONFLICT, "baseVersion",
@@ -88,12 +86,12 @@ public class MetadataService {
 
         MetadataDocument marked = markEdited(read(latest), document);
         int version = latest.getVersion() + 1;
-        String key = "projects/" + projectId + "/metadata/v" + version + ".json";
+        String key = "books/" + bookId + "/metadata/v" + version + ".json";
         deleteOnRollback(key);
         storage.put(key, jsonMapper.writeValueAsBytes(marked), "application/json");
         MetadataVersion saved = metadataVersionRepository.save(
-                MetadataVersion.human(projectId, version, baseVersion, key, user.userId(), UtcTime.now(clock)));
-        log.info("메타데이터 수정 projectId={} 버전 {} → {}", projectId, baseVersion, version);
+                MetadataVersion.human(bookId, version, baseVersion, key, user.userId(), UtcTime.now(clock)));
+        log.info("메타데이터 수정 bookId={} 버전 {} → {}", bookId, baseVersion, version);
         return response(saved, marked);
     }
 
@@ -108,14 +106,14 @@ public class MetadataService {
                 UtcTime.toSeoul(metadata.getCreatedAt()), document, document.needsCheckCount(), null);
     }
 
-    private MetadataResponse notReady(long projectId) {
-        return jobRepository.findLatestBookJob(projectId)
+    private MetadataResponse notReady(long bookId) {
+        return jobRepository.findLatestBookJob(bookId)
                 .filter(job -> job.type() == JobType.METADATA)
                 .map(job -> switch (job.status()) {
                     case PENDING, RUNNING -> MetadataResponse.notReady(MetadataStatus.PROCESSING,
-                            new ProjectJob(job.type(), job.status(), null));
+                            new BookJob(job.type(), job.status(), null));
                     case FAILED -> MetadataResponse.notReady(MetadataStatus.FAILED,
-                            new ProjectJob(job.type(), JobStatus.FAILED, job.lastError()));
+                            new BookJob(job.type(), JobStatus.FAILED, job.lastError()));
                     default -> MetadataResponse.notReady(MetadataStatus.NOT_STARTED, null);
                 })
                 .orElseGet(() -> MetadataResponse.notReady(MetadataStatus.NOT_STARTED, null));

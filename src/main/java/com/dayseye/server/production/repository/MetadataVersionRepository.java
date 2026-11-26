@@ -6,5 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MetadataVersionRepository extends JpaRepository<MetadataVersion, Long> {
 
-    Optional<MetadataVersion> findFirstByProjectIdOrderByVersionDesc(long projectId);
+    Optional<MetadataVersion> findFirstByBookIdOrderByVersionDesc(long bookId);
 }

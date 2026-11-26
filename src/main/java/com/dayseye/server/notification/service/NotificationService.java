@@ -23,8 +23,8 @@ public class NotificationService {
     private final MailDispatcher dispatcher;
 
     @Transactional
-    public void send(NotificationType type, Long userId, Long projectId, MailMessage message) {
-        long id = repository.save(NotificationLog.pending(type, userId, message.to(), projectId)).getId();
+    public void send(NotificationType type, Long userId, Long bookId, MailMessage message) {
+        long id = repository.save(NotificationLog.pending(type, userId, message.to(), bookId)).getId();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
