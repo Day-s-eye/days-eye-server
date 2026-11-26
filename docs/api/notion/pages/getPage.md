@@ -4,7 +4,7 @@
 
 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-009, APP-007, WEB-009, WEB-010, WEB-011
 
@@ -49,7 +49,7 @@ None
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ## Memo
-- 주인, 관장, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
+- 주인, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
 - 결과가 아직 없으면 해당 텍스트는 null이고 processing에 작업 상태(대기·진행 중·실패)가 담긴다 (SVR-009 결과 미생성 시 처리 상태 안내).
 - prevPageId·nextPageId로 검수 화면에서 앞뒤 페이지로 바로 이동 (WEB-009).
 

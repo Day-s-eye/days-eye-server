@@ -63,7 +63,7 @@ com.dayseye.server
 3. 실패 응답은 `{ code, message, fields: [{field, reason}] }` 하나로 통일. 전역 `@RestControllerAdvice`에서 처리. 오류 코드와 메시지는 `openapi.yaml`의 `x-error-codes` 목록 그대로 (코드에서 enum으로 관리)
 4. JSON은 camelCase, id는 숫자(Long), 시각은 ISO-8601 + 시간대(`OffsetDateTime`, 서울 시간대로 응답). **DB에는 UTC로 저장** (JDBC 연결 시간대 UTC, 서버 JVM도 UTC: `main()`·bootRun·test). 엔티티 시각은 UTC `LocalDateTime`(`UtcTime.now(clock)`), 응답에서만 `UtcTime.toSeoul()`
 5. 인증: `Authorization: Bearer 액세스토큰`(JWT, 30분). 리프레시 토큰은 14일, DB에는 **SHA-256 해시만** 저장, 재발급마다 새로 발급(회전), 로그아웃·비밀번호 변경·재설정·가입 반려 시 폐기
-6. 권한: NONE / LOGIN(미승인 포함) / PRODUCER / FINAL_REVIEWER / ADMIN. 미승인(approval_status=PENDING)은 `GET /users/me`, `PUT /users/me/password`, `POST /auth/logout`만 가능, 그 외 403 `NOT_APPROVED`. 반려(REJECTED)는 인증이 필요한 모든 API에서 403 `ACCOUNT_REJECTED`. 승인 상태·역할은 JWT에 넣지 않고 요청마다 DB에서 읽는다. 권한 검사는 항상 서버에서
+6. 권한: NONE / LOGIN(미승인 포함) / PRODUCER(기관 담당자) / ADMIN(데이즈아이 운영자). 역할은 2개 (2026-11-24 관장 FINAL_REVIEWER를 제작 담당자에 합침). 미승인(approval_status=PENDING)은 `GET /users/me`, `PUT /users/me/password`, `POST /auth/logout`만 가능, 그 외 403 `NOT_APPROVED`. 반려(REJECTED)는 인증이 필요한 모든 API에서 403 `ACCOUNT_REJECTED`. 승인 상태·역할은 JWT에 넣지 않고 요청마다 DB에서 읽는다. 권한 검사는 항상 서버에서
 7. 비밀번호는 BCrypt. 로그인·비밀번호 변경에서 비밀번호를 5회 연속 틀리면 10분 잠금(5번째 응답부터 423). 비밀번호·토큰·코드 원문은 로그에 남기지 않음
 8. 상태(프로젝트·페이지·작업)는 정해진 순서로만 바뀐다. 수정 API로는 못 바꾸고 단계 API로만. 아래 "상태 전이" 절 참고
 9. 동시 수정: `baseVersion`이 최신이 아니면 409 `VERSION_CONFLICT` + 최신본
@@ -85,8 +85,8 @@ com.dayseye.server
 | METADATA_REVIEW | CONVERTING | API buildBook | HWP_EXPORT 작업 등록 (같은 트랜잭션) |
 | CONVERTING | FINAL_REVIEW | 워커 | 변환 성공, 완성 파일 저장 |
 | CONVERTING | METADATA_REVIEW | 스케줄러 | 변환 작업 FAILED 확정. 제작 담당자가 buildBook으로 재시도 |
-| FINAL_REVIEW | COMPLETED | API approveBook (관장) | 확인한 파일 버전이 최신일 때 |
-| FINAL_REVIEW | METADATA_REVIEW | API returnToReview (관장) | 고칠 내용을 메일로 전달 |
+| FINAL_REVIEW | COMPLETED | API approveBook (주인) | 확인한 파일 버전이 최신일 때 |
+| FINAL_REVIEW | METADATA_REVIEW | API returnToReview (주인) | 최종 확인 중 고칠 곳 발견. 본문 없음, 메일 없음 |
 
 페이지 (`pages.status`)
 
@@ -127,7 +127,7 @@ com.dayseye.server
 - 잠금 순서: 프로젝트 아래(페이지·작업·메타데이터 등)를 바꾸는 모든 API는 먼저 `SELECT … FROM projects WHERE id=? AND deleted_at IS NULL FOR UPDATE`. 잠금 순서는 projects → pages → jobs로 고정 (FOR SHARE로 시작하지 않는다)
 - 요청 제한: 비로그인 인증 API(signup, login, email-codes, find-id, reset-password)는 같은 IP 분당 20회(API마다 따로 셈, 서버 메모리, 설정값 `app.rate-limit`). 본문을 읽기 전에 세므로 입력이 틀린 요청도 포함. 인증 코드는 같은 이메일 최근 24시간 10회. IP는 `X-Forwarded-For`의 마지막 값(CloudFront가 붙인 값)
 - 비밀번호는 ASCII 33~126만 허용 (BCrypt 72바이트 한계). 로그인·현재 비밀번호 확인에서 규칙 밖 입력은 BCrypt를 돌리지 않고 불일치로 처리. 없는 아이디도 더미 BCrypt 비교를 한 번 돌린다
-- 기관 범위: 1차는 단일 기관 전제 (관장·관리자는 전체 프로젝트)
+- 기관 범위: 1차는 단일 기관 전제 (관리자는 전체 프로젝트, 제작 담당자는 자기 프로젝트만)
 - 작업 재처리(retryJob): attempts는 그대로, `max_attempts = attempts + 3` (0으로 초기화하면 job_attempts 중복으로 큐가 멈춤)
 - Swagger: `/api/swagger-ui.html`, `/api/v3/api-docs` (운영에서도 CloudFront `/api/*`로 접근)
 
@@ -139,6 +139,14 @@ com.dayseye.server
 - 삭제된 프로젝트의 작업은 재처리 불가(404), 관리자 통계에서 제외 (6단계)
 - 폴링(updatedSince)은 serverTime을 DB 시각으로 주고 10초 겹쳐서 돌려준다 (커밋이 늦게 끝난 변경을 놓치지 않게)
 - 썸네일은 서버가 만든다 (jpg, 긴 변 480px). 머리에서 크기만 먼저 읽어 1억 화소 초과는 400, 줄여 가며 읽어 메모리를 적게 쓴다. 원본 키는 올린 형식의 확장자(`original.jpg|png`)
+
+## 확정된 구현 결정 (2026-11-24, 역할 단순화)
+
+- 역할은 PRODUCER(기관 담당자)와 ADMIN(데이즈아이 운영자) 2개. 점자도서관에서 데이지 도서를 만드는 사람이 보통 1~2명이라 기관 담당자 한 명이 입력·검수·초안 생성·최종 승인을 모두 맡는다. 사람별 업무 배정은 이후 과제
+- 기존 FINAL_REVIEWER 계정은 `V3__merge_final_reviewer_into_producer.sql`에서 PRODUCER로 바꿈. 가입 승인에서 FINAL_REVIEWER를 보내면 400
+- 최종 승인(final-approve)·되돌리기(return)는 프로젝트 주인만. 되돌리기는 요청 본문 없음·메일 없음 (자기 자신에게 보낼 필요가 없음). `notification_type`의 REVIEW_REQUEST는 지금 쓰지 않지만 enum 값은 남겨 둠
+- 보기 권한(상세·페이지·메타데이터·내보내기)은 주인 + 관리자. 제작 담당자끼리는 서로의 프로젝트를 보지도 이어서 작업하지도 않는다 (사람마다 자기 책만 맡음, 사용자 확인)
+- 한 프로젝트에 여러 도서를 담는 구조와 회원 탈퇴는 설계 뒤로 미룸 (아직 구현하지 않음)
 
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 

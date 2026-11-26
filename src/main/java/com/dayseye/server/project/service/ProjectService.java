@@ -32,6 +32,7 @@ import com.dayseye.server.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,8 +50,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /**
  * 프로젝트: 생성, 목록, 상세, 도서 정보 수정, 삭제(삭제 표시), 표지 업로드.
  * 권한 (역할 검사는 컨트롤러의 @PreAuthorize, 주인 확인은 여기서)
- * - 목록: 제작 담당자는 자기 프로젝트만, 관장·관리자는 전체 (1차는 단일 기관 전제)
- * - 상세: 주인, 관장, 관리자 / 수정·표지: 주인만 / 삭제: 주인 또는 관리자 (완료된 도서는 관리자만)
+ * - 목록: 제작 담당자는 자기 프로젝트만, 관리자는 전체 (1차는 단일 기관 전제)
+ * - 상세: 주인, 관리자 / 수정·표지: 주인만 / 삭제: 주인 또는 관리자 (완료된 도서는 관리자만)
  * 바꾸는 API는 프로젝트 행을 먼저 FOR UPDATE로 잠근다 (잠금 순서 projects → pages → jobs).
  */
 @Slf4j
@@ -98,8 +99,7 @@ public class ProjectService {
     @Transactional(readOnly = true)
     public ProjectDetail get(AuthUser user, long projectId) {
         Project project = projectRepository.findActive(projectId).orElseThrow(ProjectService::notFound);
-        boolean canView = user.hasRole(UserRole.FINAL_REVIEWER) || user.hasRole(UserRole.ADMIN)
-                || project.isOwnedBy(user.userId());
+        boolean canView = user.hasRole(UserRole.ADMIN) || project.isOwnedBy(user.userId());
         if (!canView) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
@@ -196,7 +196,12 @@ public class ProjectService {
         LatestBookFile bookFile = productionQueryRepository.findLatestBookFile(p.getId())
                 .map(f -> new LatestBookFile(f.version(), f.format(), UtcTime.toSeoul(f.createdAt())))
                 .orElse(null);
-        Set<Long> userIds = p.getFinalApprovedBy() == null ? Set.of(p.getOwnerId()) : Set.of(p.getOwnerId(), p.getFinalApprovedBy());
+        // 주인이 최종 승인자인 경우가 기본이라 같은 id가 두 번 나올 수 있다 (Set.of는 중복이면 예외)
+        Set<Long> userIds = new HashSet<>();
+        userIds.add(p.getOwnerId());
+        if (p.getFinalApprovedBy() != null) {
+            userIds.add(p.getFinalApprovedBy());
+        }
         Map<Long, UserRef> users = userRefs(userIds);
         return new ProjectDetail(p.getId(), p.getName(), p.getBookTitle(), p.getAuthor(), p.getPublisher(), p.getIsbn(),
                 coverUrl(p), p.getStatus(), counts.progress(), users.get(p.getOwnerId()), counts, currentJob,

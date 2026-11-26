@@ -95,10 +95,10 @@ class ReviewApiTest {
     @Test
     void 판정과_정정은_주인만_촬영_단계에서만() {
         worker.processAllPageJobs();
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
+        LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
 
-        ApiAssertions.assertError(review(reviewer, "O"), 403, "FORBIDDEN");
+        ApiAssertions.assertError(review(admin, "O"), 403, "FORBIDDEN");
         ApiAssertions.assertError(review(other, "O"), 403, "FORBIDDEN");
         ApiAssertions.assertError(correct(other, 2, "x"), 403, "FORBIDDEN");
         ApiAssertions.assertError(api.send("POST", TestPages.pagePath(999_999) + "/review",

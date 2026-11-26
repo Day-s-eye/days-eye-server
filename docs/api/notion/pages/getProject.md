@@ -4,7 +4,7 @@
 
 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-006, APP-004, WEB-004
 
@@ -61,7 +61,7 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ## Memo
-- 주인, 관장, 관리자만 조회 가능 (그 외 403).
+- 주인, 관리자만 조회 가능 (그 외 403).
 - 페이지 상태별 개수, 진행 중인 책 단위 작업(메타데이터·HWP 변환), 최신 메타데이터·완성 파일 정보를 함께 준다.
 - 웹은 이 정보로 지금 어느 검수 화면으로 갈 수 있는지 정한다 (WEB-004).
 - 검수 이어서 진행: pageCounts.PROOF_DONE 또는 CORRECTION_PENDING이 있으면 페이지 목록 API(status 필터, 순번 순)에서 첫 페이지로 이동한다.

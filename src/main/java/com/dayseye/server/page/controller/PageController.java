@@ -55,7 +55,7 @@ public class PageController {
     }
 
     @Operation(summary = "페이지 목록 (사진첩·검수 탐색·재촬영 목록)")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping("/projects/{projectId}/pages")
     public PageList listPages(
             @AuthenticationPrincipal AuthUser user,
@@ -68,7 +68,7 @@ public class PageController {
     }
 
     @Operation(summary = "페이지 상세 (원본·OCR·교열·최신 텍스트)")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping("/pages/{pageId}")
     public PageDetail getPage(@AuthenticationPrincipal AuthUser user, @PathVariable long pageId) {
         return pageService.get(user, pageId);

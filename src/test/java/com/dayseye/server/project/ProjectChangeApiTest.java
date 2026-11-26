@@ -145,12 +145,10 @@ class ProjectChangeApiTest {
     }
 
     @Test
-    void 다른_제작_담당자와_관장은_지울_수_없다() {
+    void 다른_제작_담당자는_지울_수_없다() {
         LoggedIn otherProducer = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
 
         assertError(api.send("DELETE", path, null, otherProducer.accessToken()), 403, "FORBIDDEN");
-        assertError(api.send("DELETE", path, null, reviewer.accessToken()), 403, "FORBIDDEN");
         assertThat(jdbc.queryForObject("SELECT deleted_at FROM projects WHERE id = ?", Object.class, projectId)).isNull();
     }
 

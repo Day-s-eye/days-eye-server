@@ -4,7 +4,7 @@
 
 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-008, SVR-010, APP-006, WEB-009
 
@@ -37,7 +37,7 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ## Memo
-- 주인, 관장, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
+- 주인, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
 - status로 거르기: 재촬영 목록은 status=RETAKE_REQUESTED (SVR-010), 검수 대기는 status=PROOF_DONE.
 - 실시간 반영(3.2.3, 2초): 웹은 2~3초마다 updatedSince=직전 응답의 serverTime으로 호출해 바뀐 페이지만 받는다.
 - 진행률(progress)은 updatedSince와 관계없이 항상 책 전체 기준.

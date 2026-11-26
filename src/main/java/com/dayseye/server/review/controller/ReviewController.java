@@ -51,7 +51,7 @@ public class ReviewController {
     }
 
     @Operation(summary = "텍스트 버전 이력")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping("/texts")
     public TextVersionList listPageTexts(@AuthenticationPrincipal AuthUser user, @PathVariable long pageId,
                                          @Parameter(description = "true면 재촬영 전 사진의 텍스트까지")

@@ -44,14 +44,14 @@ class UserApiTest {
     @Test
     void 내_정보는_모든_필드를_빠짐없이_준다() {
         Account account = TestAccounts.signUp(api);
-        TestAccounts.approve(jdbc, account.userId(), UserRole.FINAL_REVIEWER);
+        TestAccounts.approve(jdbc, account.userId(), UserRole.ADMIN);
         String accessToken = TestAccounts.loginOk(api, account).get("accessToken").asString();
 
         JsonNode me = ApiClient.json(api.get(ME, accessToken));
 
         assertThat(me.propertyNames()).containsExactlyInAnyOrder("id", "name", "email", "org", "approvalStatus", "role",
                 "loginId", "socialProviders", "lastLoginAt", "createdAt");
-        assertThat(me.get("role").asString()).isEqualTo("FINAL_REVIEWER");
+        assertThat(me.get("role").asString()).isEqualTo("ADMIN");
         assertThat(me.get("org").isNull()).isTrue();
     }
 

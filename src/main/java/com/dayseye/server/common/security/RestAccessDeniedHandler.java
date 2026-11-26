@@ -10,7 +10,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 
-/** 로그인은 했지만 역할이 맞지 않을 때 403 FORBIDDEN (예: 제작 담당자 전용 API를 관장이 호출) */
+/** 로그인은 했지만 역할이 맞지 않을 때 403 FORBIDDEN (예: 관리자 전용 API를 제작 담당자가 호출) */
 @Component
 @RequiredArgsConstructor
 public class RestAccessDeniedHandler implements AccessDeniedHandler {

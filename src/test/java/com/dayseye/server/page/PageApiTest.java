@@ -134,11 +134,11 @@ class PageApiTest {
     @Test
     void 업로드는_주인만_촬영_단계에서만() {
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
+        LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
         byte[] jpeg = TestPages.jpeg(50, 50);
 
         ApiAssertions.assertError(TestPages.upload(api, other.accessToken(), projectId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
-        ApiAssertions.assertError(TestPages.upload(api, reviewer.accessToken(), projectId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
+        ApiAssertions.assertError(TestPages.upload(api, admin.accessToken(), projectId, 1, "a.jpg", "image/jpeg", jpeg), 403, "FORBIDDEN");
         ApiAssertions.assertError(TestPages.upload(api, owner.accessToken(), 999_999, 1, "a.jpg", "image/jpeg", jpeg), 404, "PROJECT_NOT_FOUND");
 
         TestProjects.setStatus(jdbc, projectId, "METADATA_REVIEW");
@@ -187,17 +187,17 @@ class PageApiTest {
     }
 
     @Test
-    void 보기는_주인_관장_관리자만_삭제된_프로젝트의_페이지는_404() {
+    void 보기는_주인과_관리자만_삭제된_프로젝트의_페이지는_404() {
         long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
         LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
 
         ApiAssertions.assertError(api.get(TestPages.pagesPath(projectId), other.accessToken()), 403, "FORBIDDEN");
         ApiAssertions.assertError(api.get(TestPages.pagePath(pageId), other.accessToken()), 403, "FORBIDDEN");
-        assertThat(api.get(TestPages.pagesPath(projectId), reviewer.accessToken()).statusCode()).isEqualTo(200);
+        ApiAssertions.assertError(api.get(TestPages.pagePath(pageId) + "/texts", other.accessToken()), 403, "FORBIDDEN");
+        assertThat(api.get(TestPages.pagesPath(projectId), admin.accessToken()).statusCode()).isEqualTo(200);
         assertThat(api.get(TestPages.pagePath(pageId), admin.accessToken()).statusCode()).isEqualTo(200);
-        assertThat(api.get(TestPages.pagePath(pageId) + "/texts", reviewer.accessToken()).statusCode()).isEqualTo(200);
+        assertThat(api.get(TestPages.pagePath(pageId) + "/texts", admin.accessToken()).statusCode()).isEqualTo(200);
         ApiAssertions.assertError(api.get(TestPages.pagePath(999_999), owner.accessToken()), 404, "PAGE_NOT_FOUND");
 
         assertThat(api.send("DELETE", TestProjects.PROJECTS + "/" + projectId, null, owner.accessToken()).statusCode()).isEqualTo(204);

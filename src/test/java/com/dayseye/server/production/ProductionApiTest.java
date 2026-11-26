@@ -37,7 +37,7 @@ class ProductionApiTest {
 
     ApiClient api;
     LoggedIn owner;
-    LoggedIn reviewer;
+    LoggedIn admin;
     long projectId;
     String base;
     FakeWorker worker;
@@ -47,7 +47,7 @@ class ProductionApiTest {
         TestPages.ensureBucket(s3Client);
         api = new ApiClient(environment);
         owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
+        admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
         projectId = TestProjects.create(api, owner, "제작");
         base = TestProjects.PROJECTS + "/" + projectId;
         worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-production", projectId);
@@ -89,7 +89,7 @@ class ProductionApiTest {
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
 
         ApiAssertions.assertError(post(other, "/verify-complete", null), 403, "FORBIDDEN");
-        ApiAssertions.assertError(post(reviewer, "/verify-complete", null), 403, "FORBIDDEN");
+        ApiAssertions.assertError(post(admin, "/verify-complete", null), 403, "FORBIDDEN");
         TestProjects.setStatus(jdbc, projectId, "METADATA_REVIEW");
         ApiAssertions.assertError(post(owner, "/verify-complete", null), 409, "INVALID_STATE");
     }
@@ -136,15 +136,25 @@ class ProductionApiTest {
     }
 
     @Test
-    void 최종_승인과_되돌리기는_관장만_최종_확인_단계에서만() {
-        ApiAssertions.assertError(post(owner, "/final-approve", Map.of("bookFileVersion", 1)), 403, "FORBIDDEN");
-        ApiAssertions.assertError(post(reviewer, "/final-approve", Map.of("bookFileVersion", 1)), 409, "INVALID_STATE");
-        ApiAssertions.assertError(post(reviewer, "/return", Map.of("reason", "x")), 409, "INVALID_STATE");
-        ApiAssertions.assertFieldError(post(reviewer, "/return", Map.of("reason", " ")), "INVALID_INPUT", "reason");
-        ApiAssertions.assertFieldError(post(reviewer, "/return", Map.of("reason", "가".repeat(501))), "INVALID_INPUT", "reason");
-        ApiAssertions.assertFieldError(post(reviewer, "/final-approve", Map.of()), "INVALID_INPUT", "bookFileVersion");
+    void 최종_승인과_되돌리기는_주인만_최종_확인_단계에서만() {
+        LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
+        ApiAssertions.assertError(post(owner, "/final-approve", Map.of("bookFileVersion", 1)), 409, "INVALID_STATE");
+        ApiAssertions.assertError(post(owner, "/return", null), 409, "INVALID_STATE");
+        ApiAssertions.assertFieldError(post(owner, "/final-approve", Map.of()), "INVALID_INPUT", "bookFileVersion");
         ApiAssertions.assertError(api.send("POST", TestProjects.PROJECTS + "/999999/final-approve",
-                ApiClient.body(Map.of("bookFileVersion", 1)), reviewer.accessToken()), 404, "PROJECT_NOT_FOUND");
+                ApiClient.body(Map.of("bookFileVersion", 1)), owner.accessToken()), 404, "PROJECT_NOT_FOUND");
+
+        TestProjects.setStatus(jdbc, projectId, "FINAL_REVIEW");
+        ApiAssertions.assertError(post(other, "/final-approve", Map.of("bookFileVersion", 1)), 403, "FORBIDDEN");
+        ApiAssertions.assertError(post(other, "/return", null), 403, "FORBIDDEN");
+        ApiAssertions.assertError(post(admin, "/final-approve", Map.of("bookFileVersion", 1)), 403, "FORBIDDEN");
+        ApiAssertions.assertError(post(admin, "/return", null), 403, "FORBIDDEN");
+
+        // 되돌리기는 본문 없이, 메일 없이
+        JsonNode returned = ApiClient.json(post(owner, "/return", null));
+        assertThat(returned.get("status").asString()).isEqualTo("METADATA_REVIEW");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE project_id = ? AND type = 'REVIEW_REQUEST'",
+                Integer.class, projectId)).isZero();
     }
 
     @Test

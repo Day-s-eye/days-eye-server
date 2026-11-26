@@ -66,7 +66,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
