@@ -62,14 +62,14 @@ public class JobRecoveryScheduler {
             }
         }
 
-        Map<Long, List<FailedJob>> failuresByProject = new LinkedHashMap<>();
+        Map<Long, List<FailedJob>> failuresByBook = new LinkedHashMap<>();
         for (JobTarget target : jobRepository.findExhaustedJobs(properties.batchSize())) {
             recoveryService.failIfExhausted(target, now).ifPresent(failed ->
-                    failuresByProject.computeIfAbsent(failed.projectId(), id -> new ArrayList<>()).add(failed));
+                    failuresByBook.computeIfAbsent(failed.bookId(), id -> new ArrayList<>()).add(failed));
         }
-        int failed = failuresByProject.values().stream().mapToInt(List::size).sum();
+        int failed = failuresByBook.values().stream().mapToInt(List::size).sum();
         int mails = 0;
-        for (Map.Entry<Long, List<FailedJob>> entry : failuresByProject.entrySet()) {
+        for (Map.Entry<Long, List<FailedJob>> entry : failuresByBook.entrySet()) {
             mails += failureNotifier.notify(entry.getKey(), entry.getValue());
         }
         if (released > 0 || failed > 0) {

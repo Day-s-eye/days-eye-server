@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  */
 public record PageDetail(
         long id,
-        long projectId,
+        long bookId,
         int seq,
         PageStatus status,
         ReviewResult reviewResult,

@@ -1,6 +1,6 @@
 # listPages
 
-`GET /api/v1/projects/{projectId}/pages`
+`GET /api/v1/books/{bookId}/pages`
 
 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)
 
@@ -9,7 +9,7 @@
 - **Requirements**: SVR-008, SVR-010, APP-006, WEB-009
 
 ## URL Params
-- `projectId`: number
+- `bookId`: number
 
 ## Query Strings
 - `status`: PageStatus[]
@@ -34,7 +34,7 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 
 ## Memo
 - 주인, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).

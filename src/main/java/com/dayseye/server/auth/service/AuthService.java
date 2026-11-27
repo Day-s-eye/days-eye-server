@@ -69,7 +69,7 @@ public class AuthService {
         User user = userRepository.saveAndFlush(User.signUp(request.name(), request.email(), UtcTime.now(clock)));
         credentialRepository.saveAndFlush(LocalCredential.create(user.getId(), request.loginId(), passwordHash));
 
-        for (User admin : userRepository.findAllByApprovalStatusAndRole(ApprovalStatus.APPROVED, UserRole.ADMIN)) {
+        for (User admin : userRepository.findAllByApprovalStatusAndRoleAndWithdrawnAtIsNull(ApprovalStatus.APPROVED, UserRole.ADMIN)) {
             notificationService.send(NotificationType.SIGNUP_REQUEST, admin.getId(), null,
                     AuthMails.signupRequest(admin.getEmail(), user, request.loginId()));
         }

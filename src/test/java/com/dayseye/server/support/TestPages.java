@@ -23,8 +23,8 @@ public final class TestPages {
     private TestPages() {
     }
 
-    public static String pagesPath(long projectId) {
-        return TestProjects.PROJECTS + "/" + projectId + "/pages";
+    public static String pagesPath(long bookId) {
+        return TestProjects.BOOKS + "/" + bookId + "/pages";
     }
 
     public static String pagePath(long pageId) {
@@ -48,15 +48,15 @@ public final class TestPages {
         return encode(width, height, "png");
     }
 
-    public static HttpResponse<String> upload(ApiClient api, String token, long projectId, int seq, String filename,
+    public static HttpResponse<String> upload(ApiClient api, String token, long bookId, int seq, String filename,
                                               String contentType, byte[] content) {
-        return api.multipart("POST", pagesPath(projectId), token, Map.of("seq", String.valueOf(seq), "captureMode", "SINGLE"),
+        return api.multipart("POST", pagesPath(bookId), token, Map.of("seq", String.valueOf(seq), "captureMode", "SINGLE"),
                 "image", filename, contentType, content);
     }
 
     /** 업로드에 성공해야 하는 경우: PageSummary */
-    public static JsonNode uploadOk(ApiClient api, LoggedIn owner, long projectId, int seq) {
-        HttpResponse<String> response = upload(api, owner.accessToken(), projectId, seq, "p" + seq + ".jpg", "image/jpeg",
+    public static JsonNode uploadOk(ApiClient api, LoggedIn owner, long bookId, int seq) {
+        HttpResponse<String> response = upload(api, owner.accessToken(), bookId, seq, "p" + seq + ".jpg", "image/jpeg",
                 jpeg(800, 1200));
         assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
         return ApiClient.json(response);

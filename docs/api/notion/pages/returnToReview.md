@@ -1,6 +1,6 @@
 # returnToReview
 
-`POST /api/v1/projects/{projectId}/return`
+`POST /api/v1/books/{bookId}/return`
 
 최종 확인에서 DAISY 검수로 복귀 (주인)
 
@@ -9,7 +9,7 @@
 - **Requirements**: WEB-013
 
 ## URL Params
-- `projectId`: number
+- `bookId`: number
 
 ## Query Strings
 None
@@ -22,16 +22,17 @@ None
 ```json
 {
   "id": number,
-  "name": string,
-  "bookTitle": string,
+  "projectId": number,
+  "title": string,
   "author": string | null,
   "publisher": string | null,
   "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
+  "status": BookStatus,
   "progress": Progress,
-  "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
   "isbn": string | null,
   "pageCounts": {
     "UPLOADED": number,
@@ -41,7 +42,7 @@ None
     "RETAKE_REQUESTED": number,
     "CORRECTION_PENDING": number,
   },
-  "currentJob": ProjectJob | null,
+  "currentJob": BookJob | null,
   "latestMetadataVersion": number | null,
   "latestBookFile": {
     "version": number,
@@ -58,17 +59,17 @@ None
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ## Memo
-- 주인(제작 담당자)만. 프로젝트가 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
+- 주인(프로젝트 주인)만. 책이 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
 - 최종 확인 중 고칠 곳을 발견했을 때 쓴다. 요청 본문은 없다 (같은 사람이 고치므로 사유 메일을 보내지 않음).
 - 제작 담당자는 DAISY 구조를 고친 뒤 다시 HWP 변환을 요청한다.
 
 ## Types
 ```
-ProjectStatus =
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -82,7 +83,7 @@ Progress {
   "percent": number,  // 0-100
 }
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,

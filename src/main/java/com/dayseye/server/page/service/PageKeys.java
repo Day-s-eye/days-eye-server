@@ -7,21 +7,21 @@ public final class PageKeys {
     }
 
     /** 원본 사진. 확장자는 올린 형식 그대로 (jpg 또는 png) */
-    public static String original(long projectId, long pageId, int imageVersion, String extension) {
-        return imageDir(projectId, pageId, imageVersion) + "original." + extension;
+    public static String original(long bookId, long pageId, int imageVersion, String extension) {
+        return imageDir(bookId, pageId, imageVersion) + "original." + extension;
     }
 
     /** 썸네일은 항상 jpg */
-    public static String thumb(long projectId, long pageId, int imageVersion) {
-        return imageDir(projectId, pageId, imageVersion) + "thumb.jpg";
+    public static String thumb(long bookId, long pageId, int imageVersion) {
+        return imageDir(bookId, pageId, imageVersion) + "thumb.jpg";
     }
 
     /** 텍스트 본문(md). 버전은 page_texts.version */
-    public static String textMd(long projectId, long pageId, int textVersion) {
-        return "projects/" + projectId + "/pages/" + pageId + "/texts/v" + textVersion + ".md";
+    public static String textMd(long bookId, long pageId, int textVersion) {
+        return "books/" + bookId + "/pages/" + pageId + "/texts/v" + textVersion + ".md";
     }
 
-    private static String imageDir(long projectId, long pageId, int imageVersion) {
-        return "projects/" + projectId + "/pages/" + pageId + "/img/v" + imageVersion + "/";
+    private static String imageDir(long bookId, long pageId, int imageVersion) {
+        return "books/" + bookId + "/pages/" + pageId + "/img/v" + imageVersion + "/";
     }
 }

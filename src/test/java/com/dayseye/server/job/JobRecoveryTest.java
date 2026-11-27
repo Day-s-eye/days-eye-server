@@ -48,7 +48,7 @@ class JobRecoveryTest {
 
     ApiClient api;
     LoggedIn owner;
-    long projectId;
+    long bookId;
     FakeWorker worker;
 
     @BeforeEach
@@ -56,13 +56,13 @@ class JobRecoveryTest {
         TestPages.ensureBucket(s3Client);
         api = new ApiClient(environment);
         owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        projectId = TestProjects.create(api, owner, "복구");
-        worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-recovery", projectId);
+        bookId = TestProjects.book(api, owner, "복구");
+        worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-recovery", bookId);
     }
 
     @Test
     void 하트비트가_끊긴_작업은_다시_대기로_돌리고_늦은_완료_보고는_버린다() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
         Claimed stuck = worker.claim("OCR").orElseThrow();
         jdbc.update("UPDATE jobs SET heartbeat_at = UTC_TIMESTAMP() - INTERVAL 10 MINUTE WHERE id = ?", stuck.jobId());
 
@@ -87,7 +87,7 @@ class JobRecoveryTest {
 
     @Test
     void 재촬영으로_취소된_작업의_완료_보고는_버린다() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
         Claimed running = worker.claim("OCR").orElseThrow();
 
         TestPages.replace(api, owner.accessToken(), pageId, TestPages.jpeg(80, 80));
@@ -100,14 +100,14 @@ class JobRecoveryTest {
 
     @Test
     void 시도를_다_쓴_OCR은_FAILED로_확정하고_주인과_관리자에게_메일을_한_통씩_보낸다() {
-        long page1 = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
-        long page2 = TestPages.uploadOk(api, owner, projectId, 2).get("id").asLong();
+        long page1 = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
+        long page2 = TestPages.uploadOk(api, owner, bookId, 2).get("id").asLong();
         exhaust("OCR", "OCR API 응답 없음", 2);
-        jdbc.update("UPDATE pages SET updated_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE project_id = ?", projectId);
+        jdbc.update("UPDATE pages SET updated_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE book_id = ?", bookId);
 
         scheduler.recoverOnce();
 
-        assertThat(jdbc.queryForList("SELECT status FROM jobs WHERE project_id = ? AND type = 'OCR'", String.class, projectId))
+        assertThat(jdbc.queryForList("SELECT status FROM jobs WHERE book_id = ? AND type = 'OCR'", String.class, bookId))
                 .containsOnly("FAILED");
         LocalDateTime touched = jdbc.queryForObject("SELECT updated_at FROM pages WHERE id = ?", LocalDateTime.class, page1);
         assertThat(touched).isAfter(LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(5));
@@ -125,13 +125,13 @@ class JobRecoveryTest {
         String adminEmail = jdbc.queryForObject(
                 "SELECT email FROM users WHERE role = 'ADMIN' AND approval_status = 'APPROVED' ORDER BY id LIMIT 1", String.class);
         ApiAssertions.eventually(() -> mailGateway.sentTo(adminEmail).stream().anyMatch(m -> m.subject().contains("복구")));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE project_id = ? AND type = 'JOB_FAILED' AND user_id = ?",
-                Integer.class, projectId, owner.userId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE book_id = ? AND type = 'JOB_FAILED' AND user_id = ?",
+                Integer.class, bookId, owner.userId())).isEqualTo(1);
     }
 
     @Test
     void 교열을_다_쓰면_OCR_결과를_넘겨_검수_대기로_만들고_메일은_보내지_않는다() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
         worker.completeOcr(worker.claim("OCR").orElseThrow(), "OCR 본문", "1");
         exhaust("PROOFREAD", "LLM 시간 초과", 1);
 
@@ -143,8 +143,8 @@ class JobRecoveryTest {
         assertThat(detail.get("proofText").isNull()).isTrue();
         assertThat(detail.get("latestText").get("kind").asString()).isEqualTo("OCR");
         assertThat(detail.get("processing").get("status").asString()).isEqualTo("FAILED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE project_id = ? AND type = 'JOB_FAILED'",
-                Integer.class, projectId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE book_id = ? AND type = 'JOB_FAILED'",
+                Integer.class, bookId)).isZero();
         // 넘긴 OCR 결과로 판정할 수 있다
         assertThat(api.send("POST", TestPages.pagePath(pageId) + "/review", "{\"result\":\"O\"}", owner.accessToken()).statusCode())
                 .isEqualTo(200);
@@ -152,29 +152,29 @@ class JobRecoveryTest {
 
     @Test
     void 변환_실패는_프로젝트를_METADATA_REVIEW로_되돌리고_메타데이터_실패는_그대로_둔다() {
-        TestProjects.setStatus(jdbc, projectId, "CONVERTING");
-        long hwp = TestProjects.insertBookJob(jdbc, projectId, "HWP_EXPORT", "PENDING", "변환기 오류", 0);
+        TestProjects.setStatus(jdbc, bookId, "CONVERTING");
+        long hwp = TestProjects.insertBookJob(jdbc, bookId, "HWP_EXPORT", "PENDING", "변환기 오류", 0);
         LoggedIn owner2 = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        long project2 = TestProjects.create(api, owner2, "메타");
+        long project2 = TestProjects.book(api, owner2, "메타");
         TestProjects.setStatus(jdbc, project2, "METADATA_RUNNING");
         long meta = TestProjects.insertBookJob(jdbc, project2, "METADATA", "PENDING", "규칙 오류", 0);
         jdbc.update("UPDATE jobs SET attempts = max_attempts WHERE id IN (?, ?)", hwp, meta);
 
         scheduler.recoverOnce();
 
-        assertThat(jdbc.queryForObject("SELECT status FROM projects WHERE id = ?", String.class, projectId)).isEqualTo("METADATA_REVIEW");
-        JsonNode project = ApiClient.json(api.get(TestProjects.PROJECTS + "/" + projectId, owner.accessToken()));
+        assertThat(jdbc.queryForObject("SELECT status FROM books WHERE id = ?", String.class, bookId)).isEqualTo("METADATA_REVIEW");
+        JsonNode project = ApiClient.json(api.get(TestProjects.BOOKS + "/" + bookId, owner.accessToken()));
         assertThat(project.get("currentJob").get("type").asString()).isEqualTo("HWP_EXPORT");
         assertThat(project.get("currentJob").get("status").asString()).isEqualTo("FAILED");
         assertThat(project.get("currentJob").get("lastError").asString()).isEqualTo("변환기 오류");
-        assertThat(jdbc.queryForObject("SELECT status FROM projects WHERE id = ?", String.class, project2)).isEqualTo("METADATA_RUNNING");
+        assertThat(jdbc.queryForObject("SELECT status FROM books WHERE id = ?", String.class, project2)).isEqualTo("METADATA_RUNNING");
         assertThat(jdbc.queryForObject("SELECT status FROM jobs WHERE id = ?", String.class, meta)).isEqualTo("FAILED");
     }
 
     @Test
     void 아직_시도가_남은_작업과_하트비트가_살아_있는_작업은_건드리지_않는다() {
-        TestPages.uploadOk(api, owner, projectId, 1);
-        TestPages.uploadOk(api, owner, projectId, 2);
+        TestPages.uploadOk(api, owner, bookId, 1);
+        TestPages.uploadOk(api, owner, bookId, 2);
         Claimed alive = worker.claim("OCR").orElseThrow();
         Claimed failedOnce = worker.claim("OCR").orElseThrow();
         worker.fail(failedOnce, "일시 오류", 0);
@@ -195,8 +195,8 @@ class JobRecoveryTest {
             }
             claimed.forEach(c -> worker.fail(c, error, 0));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE project_id = ? AND type = ? AND attempts = 3 AND status = 'PENDING'",
-                Integer.class, projectId, type)).isEqualTo(count);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND type = ? AND attempts = 3 AND status = 'PENDING'",
+                Integer.class, bookId, type)).isEqualTo(count);
     }
 
     private String emailOf(long userId) {

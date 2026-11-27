@@ -4,7 +4,7 @@ import java.time.OffsetDateTime;
 
 /**
  * 파일 저장소. 파일 본문은 여기(S3)에만, DB에는 키만 저장한다 (CLAUDE.md 규칙 11).
- * 키 규칙은 ERD 상단 Note (예: projects/{projectId}/cover.jpg).
+ * 키 규칙은 ERD 상단 Note (예: books/{bookId}/cover.jpg).
  */
 public interface StorageService {
 

@@ -27,13 +27,31 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
-    /** 가입 승인 요청 메일을 받을 사람: 승인된 관리자 전원 */
-    List<User> findAllByApprovalStatusAndRole(ApprovalStatus approvalStatus, UserRole role);
+    /** 가입 승인 요청·작업 실패 메일을 받을 사람: 승인된 관리자 전원 (탈퇴한 사람 제외) */
+    List<User> findAllByApprovalStatusAndRoleAndWithdrawnAtIsNull(ApprovalStatus approvalStatus, UserRole role);
 
-    /** 관리자 사용자 목록: 승인 상태로 거르고, pattern이 있으면 이름·이메일·소속에서 부분 일치 */
+    /**
+     * 마지막 관리자 확인: 승인된 관리자 행을 id 순으로 모두 잠근다 (탈퇴한 사람 제외).
+     * 관리자 둘이 동시에 탈퇴해도 한 명은 남도록 (같은 순서로 잠가 서로 기다리기만 한다)
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select u from User u
-            where u.approvalStatus = :status
+            where u.approvalStatus = com.dayseye.server.user.domain.ApprovalStatus.APPROVED
+              and u.role = com.dayseye.server.user.domain.UserRole.ADMIN and u.withdrawnAt is null
+            order by u.id
+            """)
+    List<User> lockApprovedAdmins();
+
+    /** 탈퇴 전에 사용자 행을 잠근다 (같은 사람의 동시 요청, 마지막 관리자 확인) */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findForUpdateById(@Param("id") long id);
+
+    /** 관리자 사용자 목록: 승인 상태로 거르고 (탈퇴한 사람 제외), pattern이 있으면 이름·이메일·소속에서 부분 일치 */
+    @Query("""
+            select u from User u
+            where u.approvalStatus = :status and u.withdrawnAt is null
               and (:pattern is null
                    or u.name like :pattern escape '!'
                    or u.email like :pattern escape '!'
@@ -49,7 +67,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("""
             update User u set u.approvalStatus = :approved, u.role = :role, u.org = :org,
                    u.processedBy = :adminId, u.processedAt = :now
-            where u.id = :userId and u.approvalStatus = :pending
+            where u.id = :userId and u.approvalStatus = :pending and u.withdrawnAt is null
             """)
     int approveIfPending(@Param("userId") long userId, @Param("role") UserRole role, @Param("org") String org,
                          @Param("adminId") long adminId, @Param("now") LocalDateTime now,
@@ -60,7 +78,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("""
             update User u set u.approvalStatus = :rejected, u.rejectReason = :reason,
                    u.processedBy = :adminId, u.processedAt = :now
-            where u.id = :userId and u.approvalStatus = :pending
+            where u.id = :userId and u.approvalStatus = :pending and u.withdrawnAt is null
             """)
     int rejectIfPending(@Param("userId") long userId, @Param("reason") String reason,
                         @Param("adminId") long adminId, @Param("now") LocalDateTime now,

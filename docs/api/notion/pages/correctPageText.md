@@ -42,7 +42,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ## Memo
-- 주인만. 프로젝트가 CAPTURING일 때만. 검증 완료 이후의 오타는 DAISY 검수(메타데이터)에서 고친다.
+- 주인만. 책이 CAPTURING일 때만. 검증 완료 이후의 오타는 DAISY 검수(메타데이터)에서 고친다.
 - 고칠 수 있는 페이지 상태: PROOF_DONE, CORRECTION_PENDING. VERIFIED는 먼저 판정을 바꿔야 함 (409 INVALID_STATE).
 - baseVersion이 현재 사진 기준 최신 버전이 아니면 409 VERSION_CONFLICT + 최신 텍스트 (SVR-012 다른 사람이 먼저 수정한 경우 최신본 안내).
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (이전 버전 보존). CORRECTION_PENDING이었으면 PROOF_DONE으로 돌아가 다시 판정을 기다린다.

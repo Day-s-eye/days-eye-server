@@ -22,7 +22,7 @@ None
 ```json
 {
   "id": number,
-  "projectId": number,
+  "bookId": number,
   "seq": number,  // capture order
   "status": PageStatus,
   "reviewResult": "O" | "X_PHOTO" | "X_TEXT" | null,

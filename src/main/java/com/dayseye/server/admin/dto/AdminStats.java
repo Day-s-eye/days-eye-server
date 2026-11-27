@@ -3,15 +3,15 @@ package com.dayseye.server.admin.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 
-/** 전체 현황. 삭제된 프로젝트와 그 페이지·작업은 세지 않는다 */
-public record AdminStats(UserCounts users, ProjectCounts projectsByStatus, JobCounts jobsByStatus, long totalPages,
+/** 전체 현황. 삭제된 프로젝트·책과 그 페이지·작업, 탈퇴한 사용자는 세지 않는다 */
+public record AdminStats(UserCounts users, BookCounts booksByStatus, JobCounts jobsByStatus, long totalPages,
                          OffsetDateTime generatedAt) {
 
     public record UserCounts(long pending, long approved, long rejected) {
     }
 
     /** JSON 이름은 상태 값 그대로 */
-    public record ProjectCounts(
+    public record BookCounts(
             @JsonProperty("CAPTURING") long capturing,
             @JsonProperty("METADATA_RUNNING") long metadataRunning,
             @JsonProperty("METADATA_REVIEW") long metadataReview,

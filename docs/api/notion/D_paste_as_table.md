@@ -11,30 +11,36 @@
 | resetPassword | POST | /api/v1/auth/reset-password | NONE | APP | 비밀번호 재설정 | 인증 | SVR-003, APP-003 | Yes | No | No |  |
 | getMe | GET | /api/v1/users/me | LOGIN | APP, WEB | 내 정보·승인 상태 조회 | 사용자 | SVR-001, APP-009, WEB-001 | Yes | No | No |  |
 | changePassword | PUT | /api/v1/users/me/password | LOGIN | APP | 비밀번호 변경 (모든 기기 로그아웃) | 사용자 | SVR-004, APP-009 | Yes | No | No |  |
-| listProjects | GET | /api/v1/projects | PRODUCER, ADMIN | APP, WEB | 목록 (검색·정렬·진행률) | 프로젝트 | SVR-006, APP-004, WEB-003 | Yes | No | No |  |
-| createProject | POST | /api/v1/projects | PRODUCER | APP, WEB | 생성 (촬영 중 상태로 시작) | 프로젝트 | SVR-006, APP-004, WEB-007 | Yes | No | No |  |
-| getProject | GET | /api/v1/projects/{projectId} | PRODUCER, ADMIN | APP, WEB | 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) | 프로젝트 | SVR-006, APP-004, WEB-004 | Yes | No | No |  |
-| updateProject | PATCH | /api/v1/projects/{projectId} | PRODUCER | APP, WEB | 도서 정보 수정 | 프로젝트 | SVR-006, APP-004, WEB-005 | Yes | No | No |  |
-| deleteProject | DELETE | /api/v1/projects/{projectId} | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (삭제 표시 방식, 완료 도서는 관리자만) | 프로젝트 | SVR-006, WEB-008 | Yes | No | No |  |
-| uploadProjectCover | PUT | /api/v1/projects/{projectId}/cover | PRODUCER | WEB | 표지 이미지 업로드 | 프로젝트 | WEB-005 | Yes | No | No |  |
-| uploadPage | POST | /api/v1/projects/{projectId}/pages | PRODUCER | APP | 사진 업로드 → 페이지 생성·OCR 작업 등록 | 페이지 | SVR-007, SVR-018, APP-005 | Yes | No | No |  |
-| listPages | GET | /api/v1/projects/{projectId}/pages | PRODUCER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) | 페이지 | SVR-008, SVR-010, APP-006, WEB-009 | Yes | No | No |  |
+| withdraw | DELETE | /api/v1/users/me | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) | 사용자 | SVR-001 | Yes | No | No |  |
+| listProjects | GET | /api/v1/projects | PRODUCER, ADMIN | APP, WEB | 목록 (검색·정렬·책 수) | 프로젝트 | SVR-006, APP-004, WEB-003 | Yes | No | No |  |
+| createProject | POST | /api/v1/projects | PRODUCER | APP, WEB | 생성 (책 없이 시작) | 프로젝트 | SVR-006, APP-004, WEB-007 | Yes | No | No |  |
+| getProject | GET | /api/v1/projects/{projectId} | PRODUCER, ADMIN | APP, WEB | 상세 (책 목록·권별 상태·진행률) | 프로젝트 | SVR-006, APP-004, WEB-004 | Yes | No | No |  |
+| updateProject | PATCH | /api/v1/projects/{projectId} | PRODUCER | APP, WEB | 프로젝트 이름 수정 | 프로젝트 | SVR-006, APP-004, WEB-005 | Yes | No | No |  |
+| deleteProject | DELETE | /api/v1/projects/{projectId} | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (안의 책 전부, 완료 책이 있으면 관리자만) | 프로젝트 | SVR-006, WEB-008 | Yes | No | No |  |
+| createBook | POST | /api/v1/projects/{projectId}/books | PRODUCER | APP, WEB | 책 추가 (촬영 중 상태로 시작) | 책 | SVR-006, APP-004, WEB-007 | Yes | No | No |  |
+| listBooks | GET | /api/v1/projects/{projectId}/books | PRODUCER, ADMIN | APP, WEB | 책 목록 (권별 상태·진행률) | 책 | SVR-006, APP-004, WEB-003 | Yes | No | No |  |
+| getBook | GET | /api/v1/books/{bookId} | PRODUCER, ADMIN | APP, WEB | 책 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) | 책 | SVR-006, APP-004, WEB-004 | Yes | No | No |  |
+| updateBook | PATCH | /api/v1/books/{bookId} | PRODUCER | APP, WEB | 도서 정보 수정 | 책 | SVR-006, APP-004, WEB-005 | Yes | No | No |  |
+| deleteBook | DELETE | /api/v1/books/{bookId} | PRODUCER, ADMIN | APP, WEB | 책 삭제 (삭제 표시 방식, 완료 도서는 관리자만) | 책 | SVR-006, WEB-008 | Yes | No | No |  |
+| uploadBookCover | PUT | /api/v1/books/{bookId}/cover | PRODUCER | WEB | 표지 이미지 업로드 | 책 | WEB-005 | Yes | No | No |  |
+| uploadPage | POST | /api/v1/books/{bookId}/pages | PRODUCER | APP | 사진 업로드 → 페이지 생성·OCR 작업 등록 | 페이지 | SVR-007, SVR-018, APP-005 | Yes | No | No |  |
+| listPages | GET | /api/v1/books/{bookId}/pages | PRODUCER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) | 페이지 | SVR-008, SVR-010, APP-006, WEB-009 | Yes | No | No |  |
 | getPage | GET | /api/v1/pages/{pageId} | PRODUCER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) | 페이지 | SVR-009, APP-007, WEB-009, WEB-010, WEB-011 | Yes | No | No |  |
 | replacePageImage | PUT | /api/v1/pages/{pageId}/image | PRODUCER | APP | 재촬영 (사진 교체 → OCR 재등록) | 페이지 | SVR-010, SVR-018, APP-008 | Yes | No | No |  |
 | reviewPage | POST | /api/v1/pages/{pageId}/review | PRODUCER | WEB | O / X(사진) / X(글자) 판정 | 검수 | SVR-011, WEB-011 | Yes | No | No |  |
 | correctPageText | POST | /api/v1/pages/{pageId}/texts | PRODUCER | WEB | 텍스트 정정 (새 버전, 버전 충돌 검사) | 검수 | SVR-012, WEB-011 | Yes | No | No |  |
 | listPageTexts | GET | /api/v1/pages/{pageId}/texts | PRODUCER, ADMIN | WEB | 텍스트 버전 이력 | 검수 | SVR-012, WEB-011 | Yes | No | No |  |
-| completeVerification | POST | /api/v1/projects/{projectId}/verify-complete | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 | 제작 | SVR-013, SVR-018, WEB-012 | Yes | No | No |  |
-| getMetadata | GET | /api/v1/projects/{projectId}/metadata | PRODUCER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) | 제작 | SVR-014, WEB-009, WEB-012, WEB-013 | Yes | No | No |  |
-| updateMetadata | PUT | /api/v1/projects/{projectId}/metadata | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) | 제작 | SVR-014, WEB-012 | Yes | No | No |  |
-| buildBook | POST | /api/v1/projects/{projectId}/build | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) | 제작 | SVR-015, SVR-018, WEB-012 | Yes | No | No |  |
-| approveBook | POST | /api/v1/projects/{projectId}/final-approve | PRODUCER | WEB | 최종 승인 → 완료 (주인) | 제작 | SVR-015, WEB-013 | Yes | No | No |  |
-| returnToReview | POST | /api/v1/projects/{projectId}/return | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) | 제작 | WEB-013 | Yes | No | No |  |
-| exportBook | GET | /api/v1/projects/{projectId}/export | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 | 제작 | SVR-016, WEB-006 | Yes | No | No |  |
+| completeVerification | POST | /api/v1/books/{bookId}/verify-complete | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 | 제작 | SVR-013, SVR-018, WEB-012 | Yes | No | No |  |
+| getMetadata | GET | /api/v1/books/{bookId}/metadata | PRODUCER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) | 제작 | SVR-014, WEB-009, WEB-012, WEB-013 | Yes | No | No |  |
+| updateMetadata | PUT | /api/v1/books/{bookId}/metadata | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) | 제작 | SVR-014, WEB-012 | Yes | No | No |  |
+| buildBook | POST | /api/v1/books/{bookId}/build | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) | 제작 | SVR-015, SVR-018, WEB-012 | Yes | No | No |  |
+| approveBook | POST | /api/v1/books/{bookId}/final-approve | PRODUCER | WEB | 최종 승인 → 완료 (주인) | 제작 | SVR-015, WEB-013 | Yes | No | No |  |
+| returnToReview | POST | /api/v1/books/{bookId}/return | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) | 제작 | WEB-013 | Yes | No | No |  |
+| exportBook | GET | /api/v1/books/{bookId}/export | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 | 제작 | SVR-016, WEB-006 | Yes | No | No |  |
 | healthCheck | GET | /api/v1/health | NONE | APP, WEB | 서버 상태 확인 (배포·모니터링용) | 공통 | INF-001, INF-004 | Yes | No | No |  |
 | listUsersForApproval | GET | /api/v1/admin/users | ADMIN | WEB | 사용자 목록 (승인 대기 필터) | 관리자 | SVR-005, WEB-014 | Yes | No | No |  |
 | approveUser | POST | /api/v1/admin/users/{userId}/approve | ADMIN | WEB | 가입 승인 (역할·소속 지정, 결과 메일) | 관리자 | SVR-005, SVR-017, WEB-014 | Yes | No | No |  |
 | rejectUser | POST | /api/v1/admin/users/{userId}/reject | ADMIN | WEB | 가입 반려 (사유, 결과 메일) | 관리자 | SVR-005, SVR-017, WEB-014 | Yes | No | No |  |
 | listJobs | GET | /api/v1/admin/jobs | ADMIN | WEB | 작업 목록 (실패 필터, 시도 이력) | 관리자 | SVR-020, INF-004, WEB-015 | Yes | No | No |  |
 | retryJob | POST | /api/v1/admin/jobs/{jobId}/retry | ADMIN | WEB | 실패 작업 재처리 | 관리자 | SVR-020, WEB-015 | Yes | No | No |  |
-| getAdminStats | GET | /api/v1/admin/stats | ADMIN | WEB | 전체 현황 (사용자·프로젝트·작업 수) | 관리자 | 3.3.2, WEB-016 | Yes | No | No |  |
+| getAdminStats | GET | /api/v1/admin/stats | ADMIN | WEB | 전체 현황 (사용자·책·작업 수) | 관리자 | 3.3.2, WEB-016 | Yes | No | No |  |

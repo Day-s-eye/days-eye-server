@@ -42,29 +42,29 @@ public class PageController {
 
     @Operation(summary = "사진 업로드 (페이지 생성)")
     @PreAuthorize("hasRole('PRODUCER')")
-    @PostMapping(value = "/projects/{projectId}/pages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/books/{bookId}/pages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public PageSummary uploadPage(
             @AuthenticationPrincipal AuthUser user,
-            @PathVariable long projectId,
+            @PathVariable long bookId,
             @Parameter(description = "촬영 순번. 프로젝트 안에서 중복 불가")
             @RequestParam @Min(value = 1, message = "1 이상이어야 합니다") int seq,
             @Parameter(description = "DOUBLE이면 앱이 2쪽 사진을 잘라 순번을 이어서 두 번 보냄") @RequestParam CaptureMode captureMode,
             @Parameter(description = "jpg 또는 png, 10MB 이하") @RequestPart("image") MultipartFile image) {
-        return pageService.upload(user, projectId, seq, captureMode, ImageFile.from(image));
+        return pageService.upload(user, bookId, seq, captureMode, ImageFile.from(image));
     }
 
     @Operation(summary = "페이지 목록 (사진첩·검수 탐색·재촬영 목록)")
     @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
-    @GetMapping("/projects/{projectId}/pages")
+    @GetMapping("/books/{bookId}/pages")
     public PageList listPages(
             @AuthenticationPrincipal AuthUser user,
-            @PathVariable long projectId,
+            @PathVariable long bookId,
             @Parameter(description = "여러 개면 반복 (status=PROOF_DONE&status=CORRECTION_PENDING)")
             @RequestParam(required = false) List<PageStatus> status,
             @Parameter(description = "이 시각 이후 바뀐 페이지만 (직전 응답의 serverTime)")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime updatedSince) {
-        return pageService.list(user, projectId, status, updatedSince);
+        return pageService.list(user, bookId, status, updatedSince);
     }
 
     @Operation(summary = "페이지 상세 (원본·OCR·교열·최신 텍스트)")

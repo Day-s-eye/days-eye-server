@@ -38,7 +38,7 @@ class ProductionApiTest {
     ApiClient api;
     LoggedIn owner;
     LoggedIn admin;
-    long projectId;
+    long bookId;
     String base;
     FakeWorker worker;
 
@@ -48,9 +48,9 @@ class ProductionApiTest {
         api = new ApiClient(environment);
         owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
-        projectId = TestProjects.create(api, owner, "제작");
-        base = TestProjects.PROJECTS + "/" + projectId;
-        worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-production", projectId);
+        bookId = TestProjects.book(api, owner, "제작");
+        base = TestProjects.BOOKS + "/" + bookId;
+        worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-production", bookId);
     }
 
     @Test
@@ -64,9 +64,9 @@ class ProductionApiTest {
 
     @Test
     void O_판정이_안_된_페이지_재촬영_대기_빈_순번을_모두_알려_준다() {
-        long p1 = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
-        long p2 = TestPages.uploadOk(api, owner, projectId, 2).get("id").asLong();
-        long p5 = TestPages.uploadOk(api, owner, projectId, 5).get("id").asLong();
+        long p1 = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
+        long p2 = TestPages.uploadOk(api, owner, bookId, 2).get("id").asLong();
+        long p5 = TestPages.uploadOk(api, owner, bookId, 5).get("id").asLong();
         worker.processAllPageJobs();
         review(p1, "O");
         review(p2, "X_PHOTO");
@@ -79,8 +79,8 @@ class ProductionApiTest {
         assertThat(blocking.get("notVerified").get(0).get("status").asString()).isEqualTo("PROOF_DONE");
         assertThat(blocking.get("retakeRequested").get(0).get("seq").asInt()).isEqualTo(2);
         assertThat(blocking.get("missingSeqs")).extracting(JsonNode::asInt).containsExactly(3, 4);
-        assertThat(jdbc.queryForObject("SELECT status FROM projects WHERE id = ?", String.class, projectId)).isEqualTo("CAPTURING");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE project_id = ? AND type = 'METADATA'", Integer.class, projectId))
+        assertThat(jdbc.queryForObject("SELECT status FROM books WHERE id = ?", String.class, bookId)).isEqualTo("CAPTURING");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND type = 'METADATA'", Integer.class, bookId))
                 .isZero();
     }
 
@@ -90,14 +90,14 @@ class ProductionApiTest {
 
         ApiAssertions.assertError(post(other, "/verify-complete", null), 403, "FORBIDDEN");
         ApiAssertions.assertError(post(admin, "/verify-complete", null), 403, "FORBIDDEN");
-        TestProjects.setStatus(jdbc, projectId, "METADATA_REVIEW");
+        TestProjects.setStatus(jdbc, bookId, "METADATA_REVIEW");
         ApiAssertions.assertError(post(owner, "/verify-complete", null), 409, "INVALID_STATE");
     }
 
     @Test
     void 메타데이터_생성이_실패하면_FAILED와_사유를_보여_준다() {
-        TestProjects.setStatus(jdbc, projectId, "METADATA_RUNNING");
-        TestProjects.insertBookJob(jdbc, projectId, "METADATA", "FAILED", "규칙 엔진 오류", 0);
+        TestProjects.setStatus(jdbc, bookId, "METADATA_RUNNING");
+        TestProjects.insertBookJob(jdbc, bookId, "METADATA", "FAILED", "규칙 엔진 오류", 0);
 
         JsonNode metadata = ApiClient.json(api.get(base + "/metadata", owner.accessToken()));
 
@@ -128,7 +128,7 @@ class ProductionApiTest {
         ApiAssertions.assertError(put(body), 409, "INVALID_STATE");
         ApiAssertions.assertError(post(owner, "/build", null), 409, "INVALID_STATE");
 
-        TestProjects.setStatus(jdbc, projectId, "METADATA_REVIEW");
+        TestProjects.setStatus(jdbc, bookId, "METADATA_REVIEW");
         ApiAssertions.assertError(post(owner, "/build", null), 409, "METADATA_NOT_READY");
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         ApiAssertions.assertError(post(other, "/build", null), 403, "FORBIDDEN");
@@ -141,10 +141,10 @@ class ProductionApiTest {
         ApiAssertions.assertError(post(owner, "/final-approve", Map.of("bookFileVersion", 1)), 409, "INVALID_STATE");
         ApiAssertions.assertError(post(owner, "/return", null), 409, "INVALID_STATE");
         ApiAssertions.assertFieldError(post(owner, "/final-approve", Map.of()), "INVALID_INPUT", "bookFileVersion");
-        ApiAssertions.assertError(api.send("POST", TestProjects.PROJECTS + "/999999/final-approve",
-                ApiClient.body(Map.of("bookFileVersion", 1)), owner.accessToken()), 404, "PROJECT_NOT_FOUND");
+        ApiAssertions.assertError(api.send("POST", TestProjects.BOOKS + "/999999/final-approve",
+                ApiClient.body(Map.of("bookFileVersion", 1)), owner.accessToken()), 404, "BOOK_NOT_FOUND");
 
-        TestProjects.setStatus(jdbc, projectId, "FINAL_REVIEW");
+        TestProjects.setStatus(jdbc, bookId, "FINAL_REVIEW");
         ApiAssertions.assertError(post(other, "/final-approve", Map.of("bookFileVersion", 1)), 403, "FORBIDDEN");
         ApiAssertions.assertError(post(other, "/return", null), 403, "FORBIDDEN");
         ApiAssertions.assertError(post(admin, "/final-approve", Map.of("bookFileVersion", 1)), 403, "FORBIDDEN");
@@ -153,15 +153,15 @@ class ProductionApiTest {
         // 되돌리기는 본문 없이, 메일 없이
         JsonNode returned = ApiClient.json(post(owner, "/return", null));
         assertThat(returned.get("status").asString()).isEqualTo("METADATA_REVIEW");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE project_id = ? AND type = 'REVIEW_REQUEST'",
-                Integer.class, projectId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_logs WHERE book_id = ? AND type = 'REVIEW_REQUEST'",
+                Integer.class, bookId)).isZero();
     }
 
     @Test
     void 내보내기는_최종_승인_뒤에만() {
         ApiAssertions.assertError(api.get(base + "/export", owner.accessToken()), 409, "NOT_COMPLETED");
 
-        TestProjects.setStatus(jdbc, projectId, "COMPLETED");
+        TestProjects.setStatus(jdbc, bookId, "COMPLETED");
         ApiAssertions.assertError(api.get(base + "/export", owner.accessToken()), 404, "BOOK_FILE_NOT_FOUND");
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         ApiAssertions.assertError(api.get(base + "/export", other.accessToken()), 403, "FORBIDDEN");
@@ -169,7 +169,7 @@ class ProductionApiTest {
 
     /** 페이지 1쪽 O → 검증 완료 → 워커 메타데이터 v1 → METADATA_REVIEW */
     private void prepareMetadataReview() {
-        long pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
+        long pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
         worker.processAllPageJobs();
         review(pageId, "O");
         assertThat(post(owner, "/verify-complete", null).statusCode()).isEqualTo(202);

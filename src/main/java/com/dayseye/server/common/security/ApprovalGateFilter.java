@@ -15,7 +15,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * 승인 게이트 (명세 공통 규칙 4).
  * - 반려(REJECTED): 인증이 필요한 모든 API에서 403 ACCOUNT_REJECTED
- * - 승인 대기(PENDING): GET /users/me, PUT /users/me/password만 허용, 그 외 403 NOT_APPROVED
+ * - 승인 대기(PENDING): GET·DELETE /users/me, PUT /users/me/password만 허용, 그 외 403 NOT_APPROVED
  *   (POST /auth/logout은 공개 경로라 여기까지 오지 않는다)
  * 로그인하지 않은 요청은 그냥 통과시켜 뒤의 인가 단계가 401로 처리하게 한다.
  */
@@ -56,7 +56,7 @@ public class ApprovalGateFilter extends OncePerRequestFilter {
     }
 
     private static boolean allowedWhilePending(String method, String path) {
-        return ("GET".equals(method) && "/api/v1/users/me".equals(path))
+        return (("GET".equals(method) || "DELETE".equals(method)) && "/api/v1/users/me".equals(path))
                 || ("PUT".equals(method) && "/api/v1/users/me/password".equals(path));
     }
 
