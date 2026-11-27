@@ -1,5 +1,6 @@
 package com.dayseye.server.review.service;
 
+import com.dayseye.server.book.service.BookAccess;
 import com.dayseye.server.common.error.BusinessException;
 import com.dayseye.server.common.error.ConflictWithLatestException;
 import com.dayseye.server.common.error.ErrorCode;
@@ -15,8 +16,8 @@ import com.dayseye.server.page.repository.PageTextRepository;
 import com.dayseye.server.page.service.PageAccess;
 import com.dayseye.server.page.service.PageKeys;
 import com.dayseye.server.page.service.PageViews;
-import com.dayseye.server.project.dto.PageCounts;
-import com.dayseye.server.project.dto.Progress;
+import com.dayseye.server.book.dto.PageCounts;
+import com.dayseye.server.book.dto.Progress;
 import com.dayseye.server.review.dto.ReviewResponse;
 import com.dayseye.server.review.dto.TextCorrectionResponse;
 import com.dayseye.server.review.dto.TextVersionList;
@@ -56,15 +57,15 @@ public class ReviewService {
     @Transactional
     public ReviewResponse review(AuthUser user, long pageId, ReviewResult result) {
         PageAccess.LockedPage locked = access.lockPageForOwner(user, pageId);
-        access.requireCapturing(locked.project());
+        BookAccess.requireCapturing(locked.book());
         Page page = locked.page();
         if (!page.getStatus().isReviewable()) {
             throw new BusinessException(ErrorCode.REVIEW_NOT_READY);
         }
         page.review(result, user.userId(), UtcTime.now(clock));
         pageRepository.flush(); // 진행률은 SQL로 세므로 바뀐 상태를 먼저 반영
-        Progress progress = PageCounts.of(pageCountRepository.countByStatus(List.of(page.getProjectId()))
-                .get(page.getProjectId())).progress();
+        Progress progress = PageCounts.of(pageCountRepository.countByStatus(List.of(page.getBookId()))
+                .get(page.getBookId())).progress();
         return new ReviewResponse(views.summary(page), progress);
     }
 
@@ -76,7 +77,7 @@ public class ReviewService {
     @Transactional
     public TextCorrectionResponse correct(AuthUser user, long pageId, int baseVersion, String content) {
         PageAccess.LockedPage locked = access.lockPageForOwner(user, pageId);
-        access.requireCapturing(locked.project());
+        BookAccess.requireCapturing(locked.book());
         Page page = locked.page();
         if (!page.getStatus().isCorrectable()) {
             throw new BusinessException(ErrorCode.INVALID_STATE);
@@ -90,7 +91,7 @@ public class ReviewService {
 
         LocalDateTime now = UtcTime.now(clock);
         int version = pageTextRepository.maxVersion(page.getId()) + 1;
-        String key = PageKeys.textMd(page.getProjectId(), page.getId(), version);
+        String key = PageKeys.textMd(page.getBookId(), page.getId(), version);
         deleteOnRollback(key);
         storage.putText(key, content, MARKDOWN);
         PageText saved = pageTextRepository.saveAndFlush(

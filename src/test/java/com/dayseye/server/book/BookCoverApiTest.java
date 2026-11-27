@@ -1,4 +1,4 @@
-package com.dayseye.server.project;
+package com.dayseye.server.book;
 
 import static com.dayseye.server.support.ApiAssertions.assertError;
 import static com.dayseye.server.support.ApiAssertions.eventually;
@@ -25,9 +25,9 @@ import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import tools.jackson.databind.JsonNode;
 
-/** PUT /projects/{projectId}/cover: jpg·png 10MB 이하, 확장자와 매직 바이트 검사, 로컬 S3(RustFS)에 저장 */
+/** PUT /books/{bookId}/cover: jpg·png 10MB 이하, 확장자와 매직 바이트 검사, 로컬 S3(RustFS)에 저장 */
 @IntegrationTest
-class ProjectCoverApiTest {
+class BookCoverApiTest {
 
     @Autowired
     Environment environment;
@@ -38,7 +38,7 @@ class ProjectCoverApiTest {
 
     ApiClient api;
     LoggedIn owner;
-    long projectId;
+    long bookId;
     String path;
 
     @BeforeEach
@@ -50,8 +50,8 @@ class ProjectCoverApiTest {
         }
         api = new ApiClient(environment);
         owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        projectId = TestProjects.create(api, owner, "표지");
-        path = TestProjects.PROJECTS + "/" + projectId + "/cover";
+        bookId = TestProjects.book(api, owner, "표지");
+        path = TestProjects.BOOKS + "/" + bookId + "/cover";
     }
 
     @Test
@@ -66,10 +66,10 @@ class ProjectCoverApiTest {
         HttpResponse<byte[]> download = HttpClient.newHttpClient()
                 .send(HttpRequest.newBuilder(URI.create(coverUrl)).build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(download.body()).isEqualTo(jpeg);
-        assertThat(jdbc.queryForObject("SELECT cover_key FROM projects WHERE id = ?", String.class, projectId))
-                .isEqualTo("projects/" + projectId + "/cover.jpg");
-        JsonNode detail = ApiClient.json(api.get(TestProjects.PROJECTS + "/" + projectId, owner.accessToken()));
-        assertThat(detail.get("coverUrl").asString()).contains("projects/" + projectId + "/cover.jpg");
+        assertThat(jdbc.queryForObject("SELECT cover_key FROM books WHERE id = ?", String.class, bookId))
+                .isEqualTo("books/" + bookId + "/cover.jpg");
+        JsonNode detail = ApiClient.json(api.get(TestProjects.BOOKS + "/" + bookId, owner.accessToken()));
+        assertThat(detail.get("coverUrl").asString()).contains("books/" + bookId + "/cover.jpg");
     }
 
     @Test
@@ -78,10 +78,10 @@ class ProjectCoverApiTest {
 
         assertThat(upload("cover.png", "image/png", TestProjects.png()).statusCode()).isEqualTo(200);
 
-        assertThat(jdbc.queryForObject("SELECT cover_key FROM projects WHERE id = ?", String.class, projectId))
-                .isEqualTo("projects/" + projectId + "/cover.png");
-        eventually(() -> !exists("projects/" + projectId + "/cover.jpg"));
-        assertThat(exists("projects/" + projectId + "/cover.png")).isTrue();
+        assertThat(jdbc.queryForObject("SELECT cover_key FROM books WHERE id = ?", String.class, bookId))
+                .isEqualTo("books/" + bookId + "/cover.png");
+        eventually(() -> !exists("books/" + bookId + "/cover.jpg"));
+        assertThat(exists("books/" + bookId + "/cover.png")).isTrue();
     }
 
     @Test
@@ -112,12 +112,12 @@ class ProjectCoverApiTest {
     }
 
     @Test
-    void 주인만_올릴_수_있고_완료된_프로젝트는_409() {
+    void 주인만_올릴_수_있고_완료된_책은_409() {
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
         assertError(api.multipart("PUT", path, other.accessToken(), "image", "c.jpg", "image/jpeg", TestProjects.jpeg(10)),
                 403, "FORBIDDEN");
 
-        TestProjects.setStatus(jdbc, projectId, "COMPLETED");
+        TestProjects.setStatus(jdbc, bookId, "COMPLETED");
         assertError(upload("c.jpg", "image/jpeg", TestProjects.jpeg(10)), 409, "INVALID_STATE");
     }
 

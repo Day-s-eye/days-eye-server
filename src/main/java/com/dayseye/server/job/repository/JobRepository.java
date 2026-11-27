@@ -3,6 +3,7 @@ package com.dayseye.server.job.repository;
 import com.dayseye.server.job.domain.JobStatus;
 import com.dayseye.server.job.domain.JobType;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +17,7 @@ import org.springframework.stereotype.Repository;
 /**
  * jobs·job_attempts (작업 큐). 워커(Python)도 같은 테이블을 직접 쓰므로 엔티티 대신 SQL로 다룬다.
  * 선점·완료 보고 규칙은 docs/worker/작업_큐_계약.md, 상태 전이는 CLAUDE.md "상태 전이".
- * 잠금 순서는 projects → pages → jobs → job_attempts로 고정한다 (호출하는 쪽이 앞의 행을 먼저 잠근다).
+ * 잠금 순서는 projects → books → pages → jobs → job_attempts로 고정한다 (호출하는 쪽이 앞의 행을 먼저 잠근다).
  */
 @Repository
 public class JobRepository {
@@ -35,27 +36,42 @@ public class JobRepository {
      *
      * @param payloadJson 입력 정보 JSON (S3 키 등). 없으면 null
      */
-    public long insert(JobType type, long projectId, Long pageId, Long imageId, String payloadJson, LocalDateTime nowUtc) {
+    public long insert(JobType type, long bookId, Long pageId, Long imageId, String payloadJson, LocalDateTime nowUtc) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("type", type.name())
-                .addValue("projectId", projectId)
+                .addValue("bookId", bookId)
                 .addValue("pageId", pageId)
                 .addValue("imageId", imageId)
                 .addValue("payload", payloadJson)
                 .addValue("now", nowUtc);
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update("""
-                INSERT INTO jobs (type, project_id, page_id, image_id, status, payload, available_at, created_at, updated_at)
-                VALUES (:type, :projectId, :pageId, :imageId, 'PENDING', CAST(:payload AS JSON), :now, :now, :now)
+                INSERT INTO jobs (type, book_id, page_id, image_id, status, payload, available_at, created_at, updated_at)
+                VALUES (:type, :bookId, :pageId, :imageId, 'PENDING', CAST(:payload AS JSON), :now, :now, :now)
                 """, params, keys, new String[] {"id"});
         return keys.getKey().longValue();
     }
 
-    /** 프로젝트의 대기·진행 중 작업을 잠근다 (프로젝트 행을 잠근 다음에) */
+    /**
+     * 프로젝트 안 모든 책의 대기·진행 중 작업을 잠근다 (프로젝트 행을 잠근 다음에).
+     * books는 하위 질의라 잠그지 않는다 (작업 행만 잠가 워커의 books → jobs 순서와 엇갈리지 않게)
+     */
     public List<Long> lockActiveJobIdsOfProject(long projectId) {
         return jdbc.queryForList("""
-                SELECT id FROM jobs WHERE project_id = :projectId AND status IN ('PENDING', 'RUNNING') FOR UPDATE
+                SELECT id FROM jobs
+                WHERE book_id IN (SELECT b.id FROM books b WHERE b.project_id = :projectId)
+                  AND status IN ('PENDING', 'RUNNING') FOR UPDATE
                 """, Map.of("projectId", projectId), Long.class);
+    }
+
+    /** 책들의 대기·진행 중 작업을 잠근다 (책 삭제·회원 탈퇴. 프로젝트·책 행을 잠근 다음에) */
+    public List<Long> lockActiveJobIdsOfBooks(Collection<Long> bookIds) {
+        if (bookIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.queryForList("""
+                SELECT id FROM jobs WHERE book_id IN (:bookIds) AND status IN ('PENDING', 'RUNNING') FOR UPDATE
+                """, Map.of("bookIds", bookIds), Long.class);
     }
 
     /** 페이지의 대기·진행 중 작업(OCR·교열)을 잠근다 (프로젝트·페이지 행을 잠근 다음에) */
@@ -83,13 +99,13 @@ public class JobRepository {
 
     // ───────── 조회 (화면 표시) ─────────
 
-    /** 가장 최근의 책 단위 작업(METADATA, HWP_EXPORT). 프로젝트 상세의 currentJob */
-    public Optional<JobSummary> findLatestBookJob(long projectId) {
+    /** 가장 최근의 책 단위 작업(METADATA, HWP_EXPORT). 책 상세의 currentJob */
+    public Optional<JobSummary> findLatestBookJob(long bookId) {
         List<JobSummary> rows = jdbc.query("""
                 SELECT type, status, last_error FROM jobs
-                WHERE project_id = :projectId AND type IN ('METADATA', 'HWP_EXPORT')
+                WHERE book_id = :bookId AND type IN ('METADATA', 'HWP_EXPORT')
                 ORDER BY created_at DESC, id DESC LIMIT 1
-                """, Map.of("projectId", projectId), (rs, i) -> new JobSummary(
+                """, Map.of("bookId", bookId), (rs, i) -> new JobSummary(
                 JobType.valueOf(rs.getString("type")), JobStatus.valueOf(rs.getString("status")), rs.getString("last_error")));
         return rows.stream().findFirst();
     }
@@ -105,16 +121,16 @@ public class JobRepository {
         return rows.stream().findFirst();
     }
 
-    /** 프로젝트 모든 페이지의 현재 사진에 대한 가장 최근 OCR·교열 작업. 페이지 id → 작업 (목록을 한 번에) */
-    public Map<Long, JobSummary> findLatestPageJobs(long projectId) {
+    /** 책 모든 페이지의 현재 사진에 대한 가장 최근 OCR·교열 작업. 페이지 id → 작업 (목록을 한 번에) */
+    public Map<Long, JobSummary> findLatestPageJobs(long bookId) {
         Map<Long, JobSummary> result = new HashMap<>();
         jdbc.query("""
                 SELECT j.page_id, j.type, j.status, j.last_error FROM jobs j
                 JOIN (SELECT jj.page_id, MAX(jj.id) AS id
                       FROM jobs jj JOIN pages p ON p.id = jj.page_id AND p.current_image_id = jj.image_id
-                      WHERE p.project_id = :projectId AND jj.type IN ('OCR', 'PROOFREAD')
+                      WHERE p.book_id = :bookId AND jj.type IN ('OCR', 'PROOFREAD')
                       GROUP BY jj.page_id) latest ON latest.id = j.id
-                """, Map.of("projectId", projectId), rs -> {
+                """, Map.of("bookId", bookId), rs -> {
             result.put(rs.getLong("page_id"), new JobSummary(JobType.valueOf(rs.getString("type")),
                     JobStatus.valueOf(rs.getString("status")), rs.getString("last_error")));
         });
@@ -158,14 +174,14 @@ public class JobRepository {
     /** 시도 횟수를 다 쓴 대기 작업 (FAILED로 확정할 대상) */
     public List<JobTarget> findExhaustedJobs(int limit) {
         return jdbc.query("""
-                SELECT id, type, project_id, page_id, image_id FROM jobs
+                SELECT id, type, book_id, page_id, image_id FROM jobs
                 WHERE status = 'PENDING' AND attempts >= max_attempts
                 ORDER BY id LIMIT :limit
                 """, Map.of("limit", limit), (rs, i) -> new JobTarget(rs.getLong("id"), JobType.valueOf(rs.getString("type")),
-                rs.getLong("project_id"), rs.getObject("page_id", Long.class), rs.getObject("image_id", Long.class)));
+                rs.getLong("book_id"), rs.getObject("page_id", Long.class), rs.getObject("image_id", Long.class)));
     }
 
-    /** 위 조건을 다시 확인하며 잠근다 (프로젝트·페이지를 먼저 잠근 다음에). 마지막 실패 사유를 돌려준다 */
+    /** 위 조건을 다시 확인하며 잠근다 (책·페이지를 먼저 잠근 다음에). 마지막 실패 사유를 돌려준다 */
     public Optional<String> lockIfExhausted(long jobId) {
         List<String> rows = jdbc.query("""
                 SELECT last_error FROM jobs
@@ -184,12 +200,12 @@ public class JobRepository {
 
     // ───────── 관리자 재처리 ─────────
 
-    /** 재처리 전에 작업을 잠그고 지금 상태를 읽는다 (프로젝트·페이지 행을 먼저 잠근 다음에) */
+    /** 재처리 전에 작업을 잠그고 지금 상태를 읽는다 (프로젝트·책·페이지 행을 먼저 잠근 다음에) */
     public Optional<JobTarget> lockForRetry(long jobId) {
         List<JobTarget> rows = jdbc.query("""
-                SELECT id, type, project_id, page_id, image_id, status FROM jobs WHERE id = :id FOR UPDATE
+                SELECT id, type, book_id, page_id, image_id, status FROM jobs WHERE id = :id FOR UPDATE
                 """, Map.of("id", jobId), (rs, i) -> new JobTarget(rs.getLong("id"), JobType.valueOf(rs.getString("type")),
-                rs.getLong("project_id"), rs.getObject("page_id", Long.class), rs.getObject("image_id", Long.class)));
+                rs.getLong("book_id"), rs.getObject("page_id", Long.class), rs.getObject("image_id", Long.class)));
         return rows.stream().findFirst();
     }
 
@@ -214,6 +230,6 @@ public class JobRepository {
     }
 
     /** 스케줄러가 다룰 작업의 대상 */
-    public record JobTarget(long id, JobType type, long projectId, Long pageId, Long imageId) {
+    public record JobTarget(long id, JobType type, long bookId, Long pageId, Long imageId) {
     }
 }

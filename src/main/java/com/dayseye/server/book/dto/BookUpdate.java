@@ -1,4 +1,4 @@
-package com.dayseye.server.project.dto;
+package com.dayseye.server.book.dto;
 
 import com.dayseye.server.common.error.BusinessException;
 import com.dayseye.server.common.error.ErrorCode;
@@ -11,25 +11,24 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * 도서 정보 수정 요청을 검사한 결과. 각 필드는 안 보냈으면 null, 보냈으면 Change(값) (값이 null이면 지움).
- * 규칙 (명세 updateProject)
+ * 규칙 (명세 updateBook)
  * - 보낸 필드만 바뀐다. 아무 필드도 없으면 400
- * - name, bookTitle은 null로 지울 수 없다. author, publisher, isbn은 null을 보내면 지운다
+ * - title은 null로 지울 수 없다. author, publisher, isbn은 null을 보내면 지운다
  * - status나 정의되지 않은 필드를 보내면 무시하지 않고 400 (상태는 단계 API로만 바뀐다)
  */
-public record ProjectUpdate(Change name, Change bookTitle, Change author, Change publisher, Change isbn) {
+public record BookUpdate(Change title, Change author, Change publisher, Change isbn) {
 
     public record Change(String value) {
     }
 
-    private static final Pattern ISBN = Pattern.compile(ProjectRules.ISBN);
+    private static final Pattern ISBN = Pattern.compile(BookRules.ISBN);
 
-    public static ProjectUpdate parse(JsonNode body) {
+    public static BookUpdate parse(JsonNode body) {
         if (body == null || !body.isObject()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         List<FieldError> errors = new ArrayList<>();
-        Change name = null;
-        Change bookTitle = null;
+        Change title = null;
         Change author = null;
         Change publisher = null;
         Change isbn = null;
@@ -37,8 +36,7 @@ public record ProjectUpdate(Change name, Change bookTitle, Change author, Change
             String field = entry.getKey();
             JsonNode value = entry.getValue();
             switch (field) {
-                case "name" -> name = required(field, value, 100, errors);
-                case "bookTitle" -> bookTitle = required(field, value, 255, errors);
+                case "title" -> title = required(field, value, 255, errors);
                 case "author" -> author = optional(field, value, 255, errors);
                 case "publisher" -> publisher = optional(field, value, 255, errors);
                 case "isbn" -> isbn = isbn(value, errors);
@@ -49,10 +47,10 @@ public record ProjectUpdate(Change name, Change bookTitle, Change author, Change
         if (!errors.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, errors);
         }
-        if (name == null && bookTitle == null && author == null && publisher == null && isbn == null) {
+        if (title == null && author == null && publisher == null && isbn == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        return new ProjectUpdate(name, bookTitle, author, publisher, isbn);
+        return new BookUpdate(title, author, publisher, isbn);
     }
 
     private static Change required(String field, JsonNode value, int maxLength, List<FieldError> errors) {
@@ -78,7 +76,7 @@ public record ProjectUpdate(Change name, Change bookTitle, Change author, Change
         }
         Change change = text("isbn", value, 20, errors);
         if (change != null && !ISBN.matcher(change.value()).matches()) {
-            errors.add(new FieldError("isbn", ProjectRules.ISBN_REASON));
+            errors.add(new FieldError("isbn", BookRules.ISBN_REASON));
             return null;
         }
         return change;

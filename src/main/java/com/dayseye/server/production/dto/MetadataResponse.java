@@ -1,7 +1,7 @@
 package com.dayseye.server.production.dto;
 
 import com.dayseye.server.production.domain.MetadataSource;
-import com.dayseye.server.project.dto.ProjectJob;
+import com.dayseye.server.book.dto.BookJob;
 import com.dayseye.server.user.dto.UserRef;
 import java.time.OffsetDateTime;
 
@@ -12,9 +12,9 @@ import java.time.OffsetDateTime;
  * @param job       PROCESSING·FAILED일 때 작업 정보, 그 외 null
  */
 public record MetadataResponse(MetadataStatus status, Integer version, MetadataSource source, UserRef createdBy,
-                               OffsetDateTime createdAt, MetadataDocument document, int needsCheckCount, ProjectJob job) {
+                               OffsetDateTime createdAt, MetadataDocument document, int needsCheckCount, BookJob job) {
 
-    public static MetadataResponse notReady(MetadataStatus status, ProjectJob job) {
+    public static MetadataResponse notReady(MetadataStatus status, BookJob job) {
         return new MetadataResponse(status, null, null, null, null, null, 0, job);
     }
 }

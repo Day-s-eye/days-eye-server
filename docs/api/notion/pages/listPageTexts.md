@@ -4,7 +4,7 @@
 
 텍스트 버전 이력
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-012, WEB-011
 
@@ -34,7 +34,7 @@ None
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ## Memo
-- 주인, 관장, 관리자. 최신 버전부터.
+- 주인, 관리자. 최신 버전부터.
 - 기본은 현재 사진의 버전만. allImages=true면 재촬영 전 사진의 텍스트까지 (imageVersion으로 구분).
 
 ## Types

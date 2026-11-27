@@ -1,4 +1,4 @@
-package com.dayseye.server.project.dto;
+package com.dayseye.server.book.dto;
 
 import com.dayseye.server.page.domain.PageStatus;
 import com.fasterxml.jackson.annotation.JsonProperty;

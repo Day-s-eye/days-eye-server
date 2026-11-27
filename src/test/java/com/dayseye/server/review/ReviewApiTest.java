@@ -37,7 +37,7 @@ class ReviewApiTest {
 
     ApiClient api;
     LoggedIn owner;
-    long projectId;
+    long bookId;
     long pageId;
     FakeWorker worker;
 
@@ -46,9 +46,9 @@ class ReviewApiTest {
         TestPages.ensureBucket(s3Client);
         api = new ApiClient(environment);
         owner = TestProjects.user(api, jdbc, UserRole.PRODUCER);
-        projectId = TestProjects.create(api, owner, "검수");
-        pageId = TestPages.uploadOk(api, owner, projectId, 1).get("id").asLong();
-        worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-review", projectId);
+        bookId = TestProjects.book(api, owner, "검수");
+        pageId = TestPages.uploadOk(api, owner, bookId, 1).get("id").asLong();
+        worker = new FakeWorker(jdbc, new TransactionTemplate(transactionManager), s3Client, "fake-review", bookId);
     }
 
     @Test
@@ -74,7 +74,7 @@ class ReviewApiTest {
         assertThat(verified.get("progress").get("percent").asInt()).isEqualTo(100);
         assertThat(retake.get("page").get("status").asString()).isEqualTo("RETAKE_REQUESTED");
         assertThat(retake.get("progress").get("percent").asInt()).isZero();
-        JsonNode retakes = ApiClient.json(api.get(TestPages.pagesPath(projectId) + "?status=RETAKE_REQUESTED", owner.accessToken()));
+        JsonNode retakes = ApiClient.json(api.get(TestPages.pagesPath(bookId) + "?status=RETAKE_REQUESTED", owner.accessToken()));
         assertThat(retakes.get("items")).hasSize(1);
         JsonNode detail = ApiClient.json(api.get(TestPages.pagePath(pageId), owner.accessToken()));
         assertThat(detail.get("reviewedBy").get("id").asLong()).isEqualTo(owner.userId());
@@ -95,16 +95,16 @@ class ReviewApiTest {
     @Test
     void 판정과_정정은_주인만_촬영_단계에서만() {
         worker.processAllPageJobs();
-        LoggedIn reviewer = TestProjects.user(api, jdbc, UserRole.FINAL_REVIEWER);
+        LoggedIn admin = TestProjects.user(api, jdbc, UserRole.ADMIN);
         LoggedIn other = TestProjects.user(api, jdbc, UserRole.PRODUCER);
 
-        ApiAssertions.assertError(review(reviewer, "O"), 403, "FORBIDDEN");
+        ApiAssertions.assertError(review(admin, "O"), 403, "FORBIDDEN");
         ApiAssertions.assertError(review(other, "O"), 403, "FORBIDDEN");
         ApiAssertions.assertError(correct(other, 2, "x"), 403, "FORBIDDEN");
         ApiAssertions.assertError(api.send("POST", TestPages.pagePath(999_999) + "/review",
                 ApiClient.body(Map.of("result", "O")), owner.accessToken()), 404, "PAGE_NOT_FOUND");
 
-        TestProjects.setStatus(jdbc, projectId, "METADATA_RUNNING");
+        TestProjects.setStatus(jdbc, bookId, "METADATA_RUNNING");
         ApiAssertions.assertError(review("O"), 409, "INVALID_STATE");
         ApiAssertions.assertError(correct(owner, 2, "x"), 409, "INVALID_STATE");
     }

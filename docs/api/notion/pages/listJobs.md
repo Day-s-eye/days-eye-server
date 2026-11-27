@@ -15,6 +15,7 @@ None
 - `status`: "PENDING" | "RUNNING" | "DONE" | "FAILED" | "CANCELED"
 - `type`: "OCR" | "PROOFREAD" | "METADATA" | "HWP_EXPORT"
 - `projectId`: number
+- `bookId`: number
 - `page`: number (default 0)
 - `size`: number (default 20)
 
@@ -51,6 +52,8 @@ AdminJob {
   "status": "PENDING" | "RUNNING" | "DONE" | "FAILED" | "CANCELED",
   "projectId": number,
   "projectName": string,
+  "bookId": number,
+  "bookTitle": string,
   "pageId": number | null,
   "pageSeq": number | null,
   "attempts": number,

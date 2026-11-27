@@ -5,6 +5,7 @@ import com.dayseye.server.common.error.ErrorCode;
 import com.dayseye.server.job.domain.JobType;
 import com.dayseye.server.job.repository.JobRepository;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -30,24 +31,24 @@ public class JobService {
      * 같은 페이지의 대기·진행 중 작업이 남아 있으면 409 JOB_IN_PROGRESS (재촬영은 먼저 취소하고 부른다).
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public long enqueueOcr(long projectId, long pageId, long imageId, String imageKey, int imageVersion, LocalDateTime nowUtc) {
-        return enqueue(JobType.OCR, projectId, pageId, imageId,
+    public long enqueueOcr(long bookId, long pageId, long imageId, String imageKey, int imageVersion, LocalDateTime nowUtc) {
+        return enqueue(JobType.OCR, bookId, pageId, imageId,
                 Map.of("imageKey", imageKey, "imageVersion", imageVersion), nowUtc);
     }
 
-    /** 작업 등록. 같은 대상(종류·프로젝트·페이지)의 대기·진행 중 작업이 있으면 409 JOB_IN_PROGRESS */
+    /** 작업 등록. 같은 대상(종류·책·페이지)의 대기·진행 중 작업이 있으면 409 JOB_IN_PROGRESS */
     @Transactional(propagation = Propagation.MANDATORY)
-    public long enqueue(JobType type, long projectId, Long pageId, Long imageId, Map<String, ?> payload, LocalDateTime nowUtc) {
+    public long enqueue(JobType type, long bookId, Long pageId, Long imageId, Map<String, ?> payload, LocalDateTime nowUtc) {
         String payloadJson = payload == null ? null : jsonMapper.writeValueAsString(payload);
         try {
-            return jobRepository.insert(type, projectId, pageId, imageId, payloadJson, nowUtc);
+            return jobRepository.insert(type, bookId, pageId, imageId, payloadJson, nowUtc);
         } catch (DuplicateKeyException e) {
             throw new BusinessException(ErrorCode.JOB_IN_PROGRESS);
         }
     }
 
     /**
-     * 프로젝트의 대기·진행 중 작업과 끝나지 않은 시도 이력을 CANCELED로 (프로젝트 삭제). 프로젝트 행을 잠근 다음에 부른다.
+     * 프로젝트 안 모든 책의 대기·진행 중 작업과 끝나지 않은 시도 이력을 CANCELED로 (프로젝트 삭제). 프로젝트 행을 잠근 다음에 부른다.
      *
      * @return 취소한 작업 수
      */
@@ -56,7 +57,13 @@ public class JobService {
         return cancel(jobRepository.lockActiveJobIdsOfProject(projectId), nowUtc);
     }
 
-    /** 페이지의 대기·진행 중 OCR·교열 작업을 CANCELED로 (재촬영). 프로젝트·페이지 행을 잠근 다음에 부른다 */
+    /** 책들의 대기·진행 중 작업을 CANCELED로 (책 삭제, 회원 탈퇴). 프로젝트·책 행을 잠근 다음에 부른다 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int cancelActiveJobsOfBooks(Collection<Long> bookIds, LocalDateTime nowUtc) {
+        return cancel(jobRepository.lockActiveJobIdsOfBooks(bookIds), nowUtc);
+    }
+
+    /** 페이지의 대기·진행 중 OCR·교열 작업을 CANCELED로 (재촬영). 프로젝트·책·페이지 행을 잠근 다음에 부른다 */
     @Transactional(propagation = Propagation.MANDATORY)
     public int cancelActiveJobsOfPage(long pageId, LocalDateTime nowUtc) {
         return cancel(jobRepository.lockActiveJobIdsOfPage(pageId), nowUtc);

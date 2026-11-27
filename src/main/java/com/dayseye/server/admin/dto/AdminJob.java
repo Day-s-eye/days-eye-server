@@ -12,6 +12,8 @@ public record AdminJob(
         JobStatus status,
         long projectId,
         String projectName,
+        long bookId,
+        String bookTitle,
         Long pageId,
         Integer pageSeq,
         int attempts,

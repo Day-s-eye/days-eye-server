@@ -1,6 +1,6 @@
 package com.dayseye.server.page.dto;
 
-import com.dayseye.server.project.dto.Progress;
+import com.dayseye.server.book.dto.Progress;
 import java.time.OffsetDateTime;
 import java.util.List;
 

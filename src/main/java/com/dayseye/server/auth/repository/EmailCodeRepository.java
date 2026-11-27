@@ -7,6 +7,9 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface EmailCodeRepository extends JpaRepository<EmailCode, Long> {
 
@@ -19,4 +22,9 @@ public interface EmailCodeRepository extends JpaRepository<EmailCode, Long> {
 
     /** 최근 24시간 발급 횟수 (용도 합산) */
     long countByEmailAndCreatedAtAfter(String email, LocalDateTime since);
+
+    /** 회원 탈퇴: 그 이메일의 인증 코드 기록을 지운다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from EmailCode c where c.email = :email")
+    int deleteByEmail(@Param("email") String email);
 }

@@ -1,4 +1,4 @@
-# Days eye API 명세 v0.1.0 (전체 38개)
+# Days eye API 명세 v0.1.0 (전체 44개)
 
 - 형식: OpenAPI 3.1.0 / 기본 경로: `/api/v1`
 - openapi.yaml에서 자동 생성된 문서. 직접 고치지 말고 명세를 고친 뒤 다시 생성할 것
@@ -6,12 +6,13 @@
 ## 1. 공통 규칙
 
 1. 기본 경로: /api/v1 (웹 호스팅 방식이 정해지면 servers 한 줄만 바꿔 /v1로 변경 가능)
-2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /pages, /admin), 경로 조각은 kebab-case.
-   목록·생성은 상위 자원 아래(/projects/{projectId}/pages), 하나를 다룰 때는 짧게(/pages/{pageId}).
-   상태를 바꾸는 단계 동작은 POST + 동작 이름(/projects/{projectId}/build)으로 표현
+2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /books, /pages, /admin), 경로 조각은 kebab-case.
+   목록·생성은 상위 자원 아래(/projects/{projectId}/books, /books/{bookId}/pages), 하나를 다룰 때는 짧게(/books/{bookId}, /pages/{pageId}).
+   상태를 바꾸는 단계 동작은 POST + 동작 이름(/books/{bookId}/build)으로 표현
 3. 인증: Authorization: Bearer {액세스 토큰} (30분). 리프레시 토큰(14일)은 요청 본문으로 주고받고, 재발급마다 새로 발급
-4. 권한: 비회원(NONE) / 로그인(LOGIN, 미승인 포함) / 제작 담당자(PRODUCER) / 관장(FINAL_REVIEWER) / 관리자(ADMIN).
-   미승인 사용자는 GET /users/me, PUT /users/me/password, POST /auth/logout만 가능 (그 외 403 NOT_APPROVED)
+4. 권한: 비회원(NONE) / 로그인(LOGIN, 미승인 포함) / 제작 담당자(PRODUCER, 기관 담당자 한 명이 입력·검수·최종 승인을 모두 맡음) / 관리자(ADMIN, 데이즈아이 운영자).
+   미승인 사용자는 GET·DELETE /users/me, PUT /users/me/password, POST /auth/logout만 가능 (그 외 403 NOT_APPROVED)
+   탈퇴한 사용자의 액세스 토큰은 401 UNAUTHORIZED
    반려(REJECTED) 사용자는 인증이 필요한 모든 API에서 403 ACCOUNT_REJECTED (반려할 때 리프레시 토큰도 전부 폐기)
 5. 성공 응답: 감싸지 않고 데이터를 그대로 반환. 단, 최상위는 항상 JSON 객체 (목록도 배열을 바로 주지 않고 객체에 담음)
 6. 실패 응답: ErrorResponse { code, message, fields } 하나로 통일. 성공·실패는 HTTP 상태 코드로 구분.
@@ -24,7 +25,7 @@
 12. 이미지 전달: 응답에 5분 유효 presigned URL / 텍스트(md) 전달: JSON 본문에 그대로
 13. 부분 수정(PATCH): 보낸 필드만 변경, null을 보내면 지움
 14. 동시 수정: 요청에 baseVersion. 최신이 아니면 409 VERSION_CONFLICT + 최신본
-15. 상태 변경: 수정 API로는 못 바꾸고 단계 API로만 (SVR-006 정해진 순서로만 변경)
+15. 상태 변경: 수정 API로는 못 바꾸고 단계 API로만 (SVR-006 정해진 순서로만 변경). 진행 상태는 책마다 있다 (프로젝트는 여러 권의 묶음)
 16. 워커: 워커용 API 없음 (워커는 DB에 직접 접근)
 
 ## 2. 오류 코드
@@ -50,6 +51,7 @@
 | 404 | NOT_FOUND | 요청한 대상을 찾을 수 없습니다 |
 | 404 | EMAIL_NOT_FOUND | 등록되지 않은 이메일입니다 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 | 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
 | 404 | JOB_NOT_FOUND | 작업을 찾을 수 없습니다 |
@@ -69,6 +71,7 @@
 | 409 | NOT_COMPLETED | 최종 승인이 끝나지 않은 도서입니다 |
 | 409 | ALREADY_PROCESSED | 이미 승인 또는 반려된 사용자입니다 |
 | 409 | JOB_NOT_RETRYABLE | 다시 처리할 수 없는 작업입니다 |
+| 409 | LAST_ADMIN | 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요 |
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 | 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 | 500 | INTERNAL_ERROR | 일시적인 오류가 발생했습니다 |
@@ -90,31 +93,42 @@
 | findLoginId | POST | `/api/v1/auth/find-id` | NONE | APP | 아이디 찾기 (메일로 안내) |
 | resetPassword | POST | `/api/v1/auth/reset-password` | NONE | APP | 비밀번호 재설정 |
 
-### 사용자 (2개)
+### 사용자 (3개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | getMe | GET | `/api/v1/users/me` | LOGIN | APP, WEB | 내 정보·승인 상태 조회 |
 | changePassword | PUT | `/api/v1/users/me/password` | LOGIN | APP | 비밀번호 변경 (모든 기기 로그아웃) |
+| withdraw | DELETE | `/api/v1/users/me` | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) |
 
-### 프로젝트 (6개)
+### 프로젝트 (5개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| listProjects | GET | `/api/v1/projects` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 목록 (검색·정렬·진행률) |
-| createProject | POST | `/api/v1/projects` | PRODUCER | APP, WEB | 생성 (촬영 중 상태로 시작) |
-| getProject | GET | `/api/v1/projects/{projectId}` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) |
-| updateProject | PATCH | `/api/v1/projects/{projectId}` | PRODUCER | APP, WEB | 도서 정보 수정 |
-| deleteProject | DELETE | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (삭제 표시 방식, 완료 도서는 관리자만) |
-| uploadProjectCover | PUT | `/api/v1/projects/{projectId}/cover` | PRODUCER | WEB | 표지 이미지 업로드 |
+| listProjects | GET | `/api/v1/projects` | PRODUCER, ADMIN | APP, WEB | 목록 (검색·정렬·책 수) |
+| createProject | POST | `/api/v1/projects` | PRODUCER | APP, WEB | 생성 (책 없이 시작) |
+| getProject | GET | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 상세 (책 목록·권별 상태·진행률) |
+| updateProject | PATCH | `/api/v1/projects/{projectId}` | PRODUCER | APP, WEB | 프로젝트 이름 수정 |
+| deleteProject | DELETE | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (안의 책 전부, 완료 책이 있으면 관리자만) |
+
+### 책 (6개)
+
+| Name | Method | Path | Auth | Client | 설명 |
+| --- | --- | --- | --- | --- | --- |
+| createBook | POST | `/api/v1/projects/{projectId}/books` | PRODUCER | APP, WEB | 책 추가 (촬영 중 상태로 시작) |
+| listBooks | GET | `/api/v1/projects/{projectId}/books` | PRODUCER, ADMIN | APP, WEB | 책 목록 (권별 상태·진행률) |
+| getBook | GET | `/api/v1/books/{bookId}` | PRODUCER, ADMIN | APP, WEB | 책 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물) |
+| updateBook | PATCH | `/api/v1/books/{bookId}` | PRODUCER | APP, WEB | 도서 정보 수정 |
+| deleteBook | DELETE | `/api/v1/books/{bookId}` | PRODUCER, ADMIN | APP, WEB | 책 삭제 (삭제 표시 방식, 완료 도서는 관리자만) |
+| uploadBookCover | PUT | `/api/v1/books/{bookId}/cover` | PRODUCER | WEB | 표지 이미지 업로드 |
 
 ### 페이지 (4개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| uploadPage | POST | `/api/v1/projects/{projectId}/pages` | PRODUCER | APP | 사진 업로드 → 페이지 생성·OCR 작업 등록 |
-| listPages | GET | `/api/v1/projects/{projectId}/pages` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) |
-| getPage | GET | `/api/v1/pages/{pageId}` | PRODUCER, FINAL_REVIEWER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) |
+| uploadPage | POST | `/api/v1/books/{bookId}/pages` | PRODUCER | APP | 사진 업로드 → 페이지 생성·OCR 작업 등록 |
+| listPages | GET | `/api/v1/books/{bookId}/pages` | PRODUCER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) |
+| getPage | GET | `/api/v1/pages/{pageId}` | PRODUCER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) |
 | replacePageImage | PUT | `/api/v1/pages/{pageId}/image` | PRODUCER | APP | 재촬영 (사진 교체 → OCR 재등록) |
 
 ### 검수 (3개)
@@ -123,19 +137,19 @@
 | --- | --- | --- | --- | --- | --- |
 | reviewPage | POST | `/api/v1/pages/{pageId}/review` | PRODUCER | WEB | O / X(사진) / X(글자) 판정 |
 | correctPageText | POST | `/api/v1/pages/{pageId}/texts` | PRODUCER | WEB | 텍스트 정정 (새 버전, 버전 충돌 검사) |
-| listPageTexts | GET | `/api/v1/pages/{pageId}/texts` | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 텍스트 버전 이력 |
+| listPageTexts | GET | `/api/v1/pages/{pageId}/texts` | PRODUCER, ADMIN | WEB | 텍스트 버전 이력 |
 
 ### 제작 (7개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| completeVerification | POST | `/api/v1/projects/{projectId}/verify-complete` | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 |
-| getMetadata | GET | `/api/v1/projects/{projectId}/metadata` | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) |
-| updateMetadata | PUT | `/api/v1/projects/{projectId}/metadata` | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) |
-| buildBook | POST | `/api/v1/projects/{projectId}/build` | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) |
-| approveBook | POST | `/api/v1/projects/{projectId}/final-approve` | FINAL_REVIEWER | WEB | 최종 승인 → 완료 |
-| returnToReview | POST | `/api/v1/projects/{projectId}/return` | FINAL_REVIEWER | WEB | 최종 확인에서 DAISY 검수로 복귀 |
-| exportBook | GET | `/api/v1/projects/{projectId}/export` | PRODUCER, FINAL_REVIEWER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 |
+| completeVerification | POST | `/api/v1/books/{bookId}/verify-complete` | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 |
+| getMetadata | GET | `/api/v1/books/{bookId}/metadata` | PRODUCER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) |
+| updateMetadata | PUT | `/api/v1/books/{bookId}/metadata` | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) |
+| buildBook | POST | `/api/v1/books/{bookId}/build` | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) |
+| approveBook | POST | `/api/v1/books/{bookId}/final-approve` | PRODUCER | WEB | 최종 승인 → 완료 (주인) |
+| returnToReview | POST | `/api/v1/books/{bookId}/return` | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) |
+| exportBook | GET | `/api/v1/books/{bookId}/export` | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 |
 
 ### 공통 (1개)
 
@@ -152,7 +166,7 @@
 | rejectUser | POST | `/api/v1/admin/users/{userId}/reject` | ADMIN | WEB | 가입 반려 (사유, 결과 메일) |
 | listJobs | GET | `/api/v1/admin/jobs` | ADMIN | WEB | 작업 목록 (실패 필터, 시도 이력) |
 | retryJob | POST | `/api/v1/admin/jobs/{jobId}/retry` | ADMIN | WEB | 실패 작업 재처리 |
-| getAdminStats | GET | `/api/v1/admin/stats` | ADMIN | WEB | 전체 현황 (사용자·프로젝트·작업 수) |
+| getAdminStats | GET | `/api/v1/admin/stats` | ADMIN | WEB | 전체 현황 (사용자·책·작업 수) |
 
 ## 4. 상세
 
@@ -195,7 +209,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -278,7 +292,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -351,7 +365,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -429,7 +443,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -492,7 +506,7 @@ MeResponse {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -715,7 +729,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "lastLoginAt": string(datetime) | null,
@@ -780,15 +794,64 @@ None
 
 ---
 
+#### withdraw
+
+`DELETE /api/v1/users/me`
+
+회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)
+
+- **Auth**: LOGIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-001
+
+##### URL Params
+None
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "password": string,  // max 64
+}
+```
+
+##### Success Response
+**204** 탈퇴 완료
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | CURRENT_PASSWORD_MISMATCH | 현재 비밀번호가 일치하지 않습니다 (불일치) |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (필수 항목입니다) |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
+| 409 | LAST_ADMIN | 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요 |
+| 409 | NO_LOCAL_ACCOUNT | 소셜 로그인으로 가입한 계정입니다 |
+| 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
+
+##### Memo
+- 미승인 사용자도 호출 가능 (가입 신청 취소). 반려된 사용자는 403 ACCOUNT_REJECTED.
+- 비밀번호로 본인을 다시 확인한다. 틀리면 400 CURRENT_PASSWORD_MISMATCH이고 로그인 실패 횟수에 합산한다 (5번째로 틀린 응답부터 423, 10분 잠금).
+- 승인된 관리자가 본인 한 명뿐이면 409 LAST_ADMIN (운영자가 없어지지 않게).
+- 한 트랜잭션으로:
+- 1. 내 프로젝트의 완료되지 않은 책은 삭제 표시하고 대기·진행 중 작업을 CANCELED로. 완료(COMPLETED)된 책은 도서관 자산이라 남기고 관리자가 계속 볼 수 있다. 남은 책이 없는 프로젝트는 삭제 표시 2. 계정을 익명으로: 이름 '탈퇴한 사용자', 이메일 withdrawn-{id}@deleted.invalid, 소속 null, withdrawn_at 기록. 보낸 메일 기록(notification_logs)의 내 주소도 같은 익명 주소로 3. 로그인 수단(아이디·비밀번호, 소셜 연결)과 인증 코드 기록을 지우고 리프레시 토큰을 전부 폐기
+- 탈퇴한 뒤에는 남은 액세스 토큰으로 호출해도 401 UNAUTHORIZED, 로그인은 아이디가 없는 것과 같다 (401 INVALID_CREDENTIALS).
+- 같은 아이디·이메일로 바로 다시 가입할 수 있다 (새 계정, 다시 승인 필요).
+- 앱스토어 심사 기준(앱 안에서 계정 삭제)을 위한 기능. 요구사항명세서에 없는 기능을 팀 합의로 추가함 (2026-11-27).
+
+---
+
 ### 프로젝트
 
 #### listProjects
 
 `GET /api/v1/projects`
 
-목록 (검색·정렬·진행률)
+목록 (검색·정렬·책 수)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-006, APP-004, WEB-003
 
@@ -797,8 +860,7 @@ None
 
 ##### Query Strings
 - `q`: string
-- `status`: "CAPTURING" | "METADATA_RUNNING" | "METADATA_REVIEW" | "CONVERTING" | "FINAL_REVIEW" | "COMPLETED"
-- `sort`: "updatedAt" | "createdAt" | "name" | "bookTitle" (default updatedAt)
+- `sort`: "updatedAt" | "createdAt" | "name" (default updatedAt)
 - `order`: "desc" | "asc" (default desc)
 - `page`: number (default 0)
 - `size`: number (default 20)
@@ -825,40 +887,22 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
-- 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관장(FINAL_REVIEWER)·관리자(ADMIN)는 전체.
+- 프로젝트는 여러 권을 묶는 단위다 (예: 시리즈, 기증 묶음). 진행 상태·진행률은 책마다 있다 (책 목록·상세에서 확인).
+- 조회 범위: 제작 담당자(PRODUCER)는 자기 프로젝트만, 관리자(ADMIN)는 전체.
 - 1차는 단일 기관 운영을 전제로 한다 (여러 기관이 쓰게 되면 소속 기관 기준으로 범위를 좁혀야 함).
-- 진행률 = 검증 완료(VERIFIED) 페이지 수 / 전체 페이지 수. pages 상태 집계로 계산하며 저장하지 않음.
 - 프로젝트가 없거나 검색 결과가 없으면 404가 아니라 200 + items: [] (WEB-003 '프로젝트가 없는 경우'는 화면에서 안내).
-- 삭제된 프로젝트(deleted_at 있음)는 제외한다.
+- 삭제된 프로젝트(deleted_at 있음)는 제외한다. bookCount·completedBookCount도 삭제된 책은 세지 않는다.
 
 ##### Types
 ```
 ProjectSummary {
   "id": number,
   "name": string,
-  "bookTitle": string,
-  "author": string | null,
-  "publisher": string | null,
-  "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
-  "progress": Progress,
+  "bookCount": number,
+  "completedBookCount": number,
   "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
-}
-
-ProjectStatus =
-  | "CAPTURING"
-  | "METADATA_RUNNING"
-  | "METADATA_REVIEW"
-  | "CONVERTING"
-  | "FINAL_REVIEW"
-  | "COMPLETED"
-
-Progress {
-  "totalPages": number,
-  "verifiedPages": number,
-  "percent": number,  // 0-100
 }
 ```
 
@@ -868,7 +912,7 @@ Progress {
 
 `POST /api/v1/projects`
 
-생성 (촬영 중 상태로 시작)
+생성 (책 없이 시작)
 
 - **Auth**: PRODUCER
 - **Client**: APP, WEB
@@ -884,10 +928,6 @@ None
 ```json
 {
   "name": string,  // max 100
-  "bookTitle": string,  // max 255
-  "author": string,  // optional, max 255
-  "publisher": string,  // optional, max 255
-  "isbn": string,  // optional, max 20
 }
 ```
 
@@ -897,33 +937,12 @@ None
 {
   "id": number,
   "name": string,
-  "bookTitle": string,
-  "author": string | null,
-  "publisher": string | null,
-  "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
-  "progress": Progress,
+  "bookCount": number,
+  "completedBookCount": number,
   "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
-  "isbn": string | null,
-  "pageCounts": {
-    "UPLOADED": number,
-    "OCR_DONE": number,
-    "PROOF_DONE": number,
-    "VERIFIED": number,
-    "RETAKE_REQUESTED": number,
-    "CORRECTION_PENDING": number,
-  },
-  "currentJob": ProjectJob | null,
-  "latestMetadataVersion": number | null,
-  "latestBookFile": {
-    "version": number,
-    "format": "HWP" | "HWPX",
-    "createdAt": string(datetime),
-  } | null,
-  "finalApprovedBy": { "id": number, "name": string } | null,
-  "finalApprovedAt": string(datetime) | null,
+  "books": BookSummary[],
 }
 ```
 
@@ -935,11 +954,25 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
-- 제작 담당자만. 상태는 CAPTURING(촬영 중)으로 시작하고 요청자가 주인(owner)이 된다.
+- 제작 담당자만. 요청자가 주인(owner)이 된다.
+- 책은 들어 있지 않은 채로 만들어진다. 책은 책 추가 API(POST /projects/{projectId}/books)로 넣는다.
 
 ##### Types
 ```
-ProjectStatus =
+BookSummary {
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+}
+
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -952,12 +985,6 @@ Progress {
   "verifiedPages": number,
   "percent": number,  // 0-100
 }
-
-ProjectJob {
-  "type": "METADATA" | "HWP_EXPORT",
-  "status": "PENDING" | "RUNNING" | "FAILED",
-  "lastError": string | null,
-}
 ```
 
 ---
@@ -966,9 +993,9 @@ ProjectJob {
 
 `GET /api/v1/projects/{projectId}`
 
-상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물)
+상세 (책 목록·권별 상태·진행률)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-006, APP-004, WEB-004
 
@@ -987,33 +1014,12 @@ None
 {
   "id": number,
   "name": string,
-  "bookTitle": string,
-  "author": string | null,
-  "publisher": string | null,
-  "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
-  "progress": Progress,
+  "bookCount": number,
+  "completedBookCount": number,
   "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
-  "isbn": string | null,
-  "pageCounts": {
-    "UPLOADED": number,
-    "OCR_DONE": number,
-    "PROOF_DONE": number,
-    "VERIFIED": number,
-    "RETAKE_REQUESTED": number,
-    "CORRECTION_PENDING": number,
-  },
-  "currentJob": ProjectJob | null,
-  "latestMetadataVersion": number | null,
-  "latestBookFile": {
-    "version": number,
-    "format": "HWP" | "HWPX",
-    "createdAt": string(datetime),
-  } | null,
-  "finalApprovedBy": { "id": number, "name": string } | null,
-  "finalApprovedAt": string(datetime) | null,
+  "books": BookSummary[],
 }
 ```
 
@@ -1025,15 +1031,26 @@ None
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자만 조회 가능 (그 외 403).
-- 페이지 상태별 개수, 진행 중인 책 단위 작업(메타데이터·HWP 변환), 최신 메타데이터·완성 파일 정보를 함께 준다.
-- 웹은 이 정보로 지금 어느 검수 화면으로 갈 수 있는지 정한다 (WEB-004).
-- 검수 이어서 진행: pageCounts.PROOF_DONE 또는 CORRECTION_PENDING이 있으면 페이지 목록 API(status 필터, 순번 순)에서 첫 페이지로 이동한다.
-- 삭제된 프로젝트는 404 PROJECT_NOT_FOUND. 그 아래 페이지도 페이지 API에서 404.
+- 주인, 관리자만 조회 가능 (그 외 403).
+- 그 안의 책 목록(추가한 순서)을 권별 상태·진행률과 함께 준다. 책 하나의 자세한 정보는 책 상세 API로.
+- 삭제된 프로젝트는 404 PROJECT_NOT_FOUND. 그 아래 책·페이지도 각 API에서 404.
 
 ##### Types
 ```
-ProjectStatus =
+BookSummary {
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+}
+
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -1046,12 +1063,6 @@ Progress {
   "verifiedPages": number,
   "percent": number,  // 0-100
 }
-
-ProjectJob {
-  "type": "METADATA" | "HWP_EXPORT",
-  "status": "PENDING" | "RUNNING" | "FAILED",
-  "lastError": string | null,
-}
 ```
 
 ---
@@ -1060,7 +1071,7 @@ ProjectJob {
 
 `PATCH /api/v1/projects/{projectId}`
 
-도서 정보 수정
+프로젝트 이름 수정
 
 - **Auth**: PRODUCER
 - **Client**: APP, WEB
@@ -1076,10 +1087,6 @@ None
 ```json
 {
   "name": string,  // optional, max 100
-  "bookTitle": string,  // optional, max 255
-  "author": string | null,  // optional, max 255
-  "publisher": string | null,  // optional, max 255
-  "isbn": string | null,  // optional, max 20
 }
 ```
 
@@ -1089,54 +1096,43 @@ None
 {
   "id": number,
   "name": string,
-  "bookTitle": string,
-  "author": string | null,
-  "publisher": string | null,
-  "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
-  "progress": Progress,
+  "bookCount": number,
+  "completedBookCount": number,
   "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
-  "isbn": string | null,
-  "pageCounts": {
-    "UPLOADED": number,
-    "OCR_DONE": number,
-    "PROOF_DONE": number,
-    "VERIFIED": number,
-    "RETAKE_REQUESTED": number,
-    "CORRECTION_PENDING": number,
-  },
-  "currentJob": ProjectJob | null,
-  "latestMetadataVersion": number | null,
-  "latestBookFile": {
-    "version": number,
-    "format": "HWP" | "HWPX",
-    "createdAt": string(datetime),
-  } | null,
-  "finalApprovedBy": { "id": number, "name": string } | null,
-  "finalApprovedAt": string(datetime) | null,
+  "books": BookSummary[],
 }
 ```
 
 ##### Error Response
 | Status | Code | 설명 |
 | --- | --- | --- |
-| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (ISBN 형식이 아닙니다 / 상태는 수정할 수 없습니다. 단계별 API를 사용하세요) |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
-| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 보낸 필드만 바뀐다 (선택 항목은 null을 보내면 지움).
-- 상태는 여기서 바꿀 수 없고 각 단계 API로만 바뀐다 (SVR-006). status처럼 정의되지 않은 필드를 보내면 무시하지 않고 400 INVALID_INPUT으로 거부한다 (잘못된 상태 변경 안내).
-- 완료(COMPLETED)된 프로젝트는 수정 불가 (409 INVALID_STATE).
-- 참고: 메타데이터 생성(검증 완료) 이후 바꾼 도서 정보는 이미 만든 서지 정보에 자동 반영되지 않는다.
+- 주인만. 도서 정보(제목·저자 등)는 책 수정 API에서 바꾼다.
+- 정의되지 않은 필드를 보내면 무시하지 않고 400 INVALID_INPUT으로 거부한다.
 
 ##### Types
 ```
-ProjectStatus =
+BookSummary {
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+}
+
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -1149,12 +1145,6 @@ Progress {
   "verifiedPages": number,
   "percent": number,  // 0-100
 }
-
-ProjectJob {
-  "type": "METADATA" | "HWP_EXPORT",
-  "status": "PENDING" | "RUNNING" | "FAILED",
-  "lastError": string | null,
-}
 ```
 
 ---
@@ -1163,7 +1153,7 @@ ProjectJob {
 
 `DELETE /api/v1/projects/{projectId}`
 
-프로젝트 삭제 (삭제 표시 방식, 완료 도서는 관리자만)
+프로젝트 삭제 (안의 책 전부, 완료 책이 있으면 관리자만)
 
 - **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
@@ -1187,21 +1177,428 @@ None
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
-| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (완료된 도서는 관리자만 삭제할 수 있습니다) |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (완료된 책이 있는 프로젝트는 관리자만 삭제할 수 있습니다) |
 
 ##### Memo
-- 주인 또는 관리자. 완료(COMPLETED)된 도서는 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE). 완성본은 도서관 자산이라 실수로 지우지 않게 하려는 것.
+- 주인 또는 관리자. 완료(COMPLETED)된 책이 하나라도 있으면 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE). 완성본은 도서관 자산이라 실수로 지우지 않게 하려는 것.
 - 실제로 지우지 않고 projects.deleted_at에 시각만 기록한다 (삭제 표시 방식). 이력(다운로드 기록, 작업 시도 이력)은 남고, 필요하면 관리자가 DB에서 복구할 수 있다.
-- 한 트랜잭션으로: deleted_at 기록 → 이 프로젝트의 대기·진행 중 작업을 CANCELED로 (끝나지 않은 시도 이력 job_attempts도 CANCELED로 닫음). 늦게 끝난 워커 결과는 완료 보고 규칙(아직 내 작업인지 확인)으로 버려진다.
-- 삭제 후에는 이 프로젝트와 하위 페이지를 모든 API가 없는 것으로 취급한다 (목록에서 제외, 조회는 404).
+- 한 트랜잭션으로: deleted_at 기록 → 이 프로젝트의 모든 책의 대기·진행 중 작업을 CANCELED로 (끝나지 않은 시도 이력 job_attempts도 CANCELED로 닫음). 늦게 끝난 워커 결과는 완료 보고 규칙(아직 내 작업인지 확인)으로 버려진다.
+- 삭제 후에는 이 프로젝트와 그 아래 책·페이지를 모든 API가 없는 것으로 취급한다 (목록에서 제외, 조회는 404).
 - S3 파일은 바로 지우지 않는다 (정리 시점은 인프라 단계에서 결정).
 - 요구사항명세서 SVR-006에 없는 기능을 팀 합의로 추가함.
 
 ---
 
-#### uploadProjectCover
+### 책
 
-`PUT /api/v1/projects/{projectId}/cover`
+#### createBook
+
+`POST /api/v1/projects/{projectId}/books`
+
+책 추가 (촬영 중 상태로 시작)
+
+- **Auth**: PRODUCER
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-007
+
+##### URL Params
+- `projectId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "title": string,  // max 255
+  "author": string,  // optional, max 255
+  "publisher": string,  // optional, max 255
+  "isbn": string,  // optional, max 20
+}
+```
+
+##### Success Response
+**201** 추가 완료
+```json
+{
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
+  "isbn": string | null,
+  "pageCounts": {
+    "UPLOADED": number,
+    "OCR_DONE": number,
+    "PROOF_DONE": number,
+    "VERIFIED": number,
+    "RETAKE_REQUESTED": number,
+    "CORRECTION_PENDING": number,
+  },
+  "currentJob": BookJob | null,
+  "latestMetadataVersion": number | null,
+  "latestBookFile": {
+    "version": number,
+    "format": "HWP" | "HWPX",
+    "createdAt": string(datetime),
+  } | null,
+  "finalApprovedBy": { "id": number, "name": string } | null,
+  "finalApprovedAt": string(datetime) | null,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+
+##### Memo
+- 주인만. 상태는 CAPTURING(촬영 중)으로 시작한다.
+- 한 프로젝트에 넣을 수 있는 책 수는 제한하지 않는다.
+
+##### Types
+```
+BookStatus =
+  | "CAPTURING"
+  | "METADATA_RUNNING"
+  | "METADATA_REVIEW"
+  | "CONVERTING"
+  | "FINAL_REVIEW"
+  | "COMPLETED"
+
+Progress {
+  "totalPages": number,
+  "verifiedPages": number,
+  "percent": number,  // 0-100
+}
+
+BookJob {
+  "type": "METADATA" | "HWP_EXPORT",
+  "status": "PENDING" | "RUNNING" | "FAILED",
+  "lastError": string | null,
+}
+```
+
+---
+
+#### listBooks
+
+`GET /api/v1/projects/{projectId}/books`
+
+책 목록 (권별 상태·진행률)
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-003
+
+##### URL Params
+- `projectId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**200** 책 목록
+```json
+{
+  "items": BookSummary[],
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+
+##### Memo
+- 주인, 관리자. 추가한 순서로 전부 반환 (페이징 없음). 삭제된 책은 제외.
+- 책이 없으면 200 + items: [] (앱은 책 추가 안내).
+
+##### Types
+```
+BookSummary {
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+}
+
+BookStatus =
+  | "CAPTURING"
+  | "METADATA_RUNNING"
+  | "METADATA_REVIEW"
+  | "CONVERTING"
+  | "FINAL_REVIEW"
+  | "COMPLETED"
+
+Progress {
+  "totalPages": number,
+  "verifiedPages": number,
+  "percent": number,  // 0-100
+}
+```
+
+---
+
+#### getBook
+
+`GET /api/v1/books/{bookId}`
+
+책 상세 (상태별 페이지 수, 진행 중 작업, 최신 산출물)
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-004
+
+##### URL Params
+- `bookId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**200** 책 상세
+```json
+{
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
+  "isbn": string | null,
+  "pageCounts": {
+    "UPLOADED": number,
+    "OCR_DONE": number,
+    "PROOF_DONE": number,
+    "VERIFIED": number,
+    "RETAKE_REQUESTED": number,
+    "CORRECTION_PENDING": number,
+  },
+  "currentJob": BookJob | null,
+  "latestMetadataVersion": number | null,
+  "latestBookFile": {
+    "version": number,
+    "format": "HWP" | "HWPX",
+    "createdAt": string(datetime),
+  } | null,
+  "finalApprovedBy": { "id": number, "name": string } | null,
+  "finalApprovedAt": string(datetime) | null,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+
+##### Memo
+- 주인(프로젝트 주인), 관리자만 조회 가능 (그 외 403).
+- 페이지 상태별 개수, 진행 중인 책 단위 작업(메타데이터·HWP 변환), 최신 메타데이터·완성 파일 정보를 함께 준다.
+- 웹은 이 정보로 지금 어느 검수 화면으로 갈 수 있는지 정한다 (WEB-004).
+- 검수 이어서 진행: pageCounts.PROOF_DONE 또는 CORRECTION_PENDING이 있으면 페이지 목록 API(status 필터, 순번 순)에서 첫 페이지로 이동한다.
+- 삭제된 책, 삭제된 프로젝트의 책은 404 BOOK_NOT_FOUND. 그 아래 페이지도 페이지 API에서 404.
+
+##### Types
+```
+BookStatus =
+  | "CAPTURING"
+  | "METADATA_RUNNING"
+  | "METADATA_REVIEW"
+  | "CONVERTING"
+  | "FINAL_REVIEW"
+  | "COMPLETED"
+
+Progress {
+  "totalPages": number,
+  "verifiedPages": number,
+  "percent": number,  // 0-100
+}
+
+BookJob {
+  "type": "METADATA" | "HWP_EXPORT",
+  "status": "PENDING" | "RUNNING" | "FAILED",
+  "lastError": string | null,
+}
+```
+
+---
+
+#### updateBook
+
+`PATCH /api/v1/books/{bookId}`
+
+도서 정보 수정
+
+- **Auth**: PRODUCER
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-005
+
+##### URL Params
+- `bookId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "title": string,  // optional, max 255
+  "author": string | null,  // optional, max 255
+  "publisher": string | null,  // optional, max 255
+  "isbn": string | null,  // optional, max 20
+}
+```
+
+##### Success Response
+**200** 수정 완료
+```json
+{
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
+  "isbn": string | null,
+  "pageCounts": {
+    "UPLOADED": number,
+    "OCR_DONE": number,
+    "PROOF_DONE": number,
+    "VERIFIED": number,
+    "RETAKE_REQUESTED": number,
+    "CORRECTION_PENDING": number,
+  },
+  "currentJob": BookJob | null,
+  "latestMetadataVersion": number | null,
+  "latestBookFile": {
+    "version": number,
+    "format": "HWP" | "HWPX",
+    "createdAt": string(datetime),
+  } | null,
+  "finalApprovedBy": { "id": number, "name": string } | null,
+  "finalApprovedAt": string(datetime) | null,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (ISBN 형식이 아닙니다 / 상태는 수정할 수 없습니다. 단계별 API를 사용하세요) |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
+
+##### Memo
+- 주인만. 보낸 필드만 바뀐다 (선택 항목은 null을 보내면 지움).
+- 상태는 여기서 바꿀 수 없고 각 단계 API로만 바뀐다 (SVR-006). status처럼 정의되지 않은 필드를 보내면 무시하지 않고 400 INVALID_INPUT으로 거부한다 (잘못된 상태 변경 안내).
+- 완료(COMPLETED)된 책은 수정 불가 (409 INVALID_STATE).
+- 참고: 메타데이터 생성(검증 완료) 이후 바꾼 도서 정보는 이미 만든 서지 정보에 자동 반영되지 않는다.
+
+##### Types
+```
+BookStatus =
+  | "CAPTURING"
+  | "METADATA_RUNNING"
+  | "METADATA_REVIEW"
+  | "CONVERTING"
+  | "FINAL_REVIEW"
+  | "COMPLETED"
+
+Progress {
+  "totalPages": number,
+  "verifiedPages": number,
+  "percent": number,  // 0-100
+}
+
+BookJob {
+  "type": "METADATA" | "HWP_EXPORT",
+  "status": "PENDING" | "RUNNING" | "FAILED",
+  "lastError": string | null,
+}
+```
+
+---
+
+#### deleteBook
+
+`DELETE /api/v1/books/{bookId}`
+
+책 삭제 (삭제 표시 방식, 완료 도서는 관리자만)
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, WEB-008
+
+##### URL Params
+- `bookId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**204** 삭제 완료
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (완료된 도서는 관리자만 삭제할 수 있습니다) |
+
+##### Memo
+- 주인 또는 관리자. 완료(COMPLETED)된 책은 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE).
+- 실제로 지우지 않고 books.deleted_at에 시각만 기록하고, 같은 트랜잭션에서 이 책의 대기·진행 중 작업을 CANCELED로 (시도 이력도 CANCELED로 닫음).
+- 삭제 후에는 이 책과 그 아래 페이지를 모든 API가 없는 것으로 취급한다. 프로젝트는 남는다 (책이 0권이 돼도).
+
+---
+
+#### uploadBookCover
+
+`PUT /api/v1/books/{bookId}/cover`
 
 표지 이미지 업로드
 
@@ -1210,7 +1607,7 @@ None
 - **Requirements**: WEB-005
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -1237,13 +1634,13 @@ None
 | 400 | INVALID_FILE | 지원하지 않는 파일이거나 크기가 너무 큽니다 (jpg, png만 가능 (10MB 이하)) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
 - 주인만. jpg/png, 10MB 이하 (확장자와 매직 바이트로 검사).
-- 기존 표지는 교체. S3 키는 projects.cover_key에 저장.
-- 완료(COMPLETED)된 프로젝트는 409 INVALID_STATE.
+- 기존 표지는 교체. S3 키는 books.cover_key에 저장.
+- 완료(COMPLETED)된 책은 409 INVALID_STATE.
 
 ---
 
@@ -1251,7 +1648,7 @@ None
 
 #### uploadPage
 
-`POST /api/v1/projects/{projectId}/pages`
+`POST /api/v1/books/{bookId}/pages`
 
 사진 업로드 → 페이지 생성·OCR 작업 등록
 
@@ -1260,7 +1657,7 @@ None
 - **Requirements**: SVR-007, SVR-018, APP-005
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -1300,12 +1697,12 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (1 이상이어야 합니다) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | SEQ_DUPLICATE | 이미 등록된 순번입니다. 사진을 바꾸려면 재촬영을 이용해 주세요 (중복) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 CAPTURING(촬영·검수 중)일 때만 (그 외 409 INVALID_STATE).
+- 주인만. 책이 CAPTURING(촬영·검수 중)일 때만 (그 외 409 INVALID_STATE).
 - 형식·크기 검사(jpg/png 매직 바이트, 10MB) → S3 저장 → 한 트랜잭션으로 페이지 생성, 사진 v1 추가, 현재 사진 연결, OCR 작업 등록 (SVR-018 저장과 함께 등록).
 - S3 저장이나 DB 저장이 실패하면 페이지와 작업을 만들지 않는다 (재시도 가능).
 - 같은 순번이 이미 있으면 409 SEQ_DUPLICATE + 이미 있는 페이지 정보. 앱은 재전송한 사진이 이미 저장된 것인지 이 정보로 판단한다 (업로드 재시도 시 중복 방지).
@@ -1332,16 +1729,16 @@ PageJob {
 
 #### listPages
 
-`GET /api/v1/projects/{projectId}/pages`
+`GET /api/v1/books/{bookId}/pages`
 
 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-008, SVR-010, APP-006, WEB-009
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 - `status`: PageStatus[]
@@ -1366,10 +1763,10 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
+- 주인, 관리자. 순번 순으로 전부 반환 (책 한 권은 페이징 없음).
 - status로 거르기: 재촬영 목록은 status=RETAKE_REQUESTED (SVR-010), 검수 대기는 status=PROOF_DONE.
 - 실시간 반영(3.2.3, 2초): 웹은 2~3초마다 updatedSince=직전 응답의 serverTime으로 호출해 바뀐 페이지만 받는다.
 - 진행률(progress)은 updatedSince와 관계없이 항상 책 전체 기준.
@@ -1420,7 +1817,7 @@ PageJob {
 
 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: APP, WEB
 - **Requirements**: SVR-009, APP-007, WEB-009, WEB-010, WEB-011
 
@@ -1438,7 +1835,7 @@ None
 ```json
 {
   "id": number,
-  "projectId": number,
+  "bookId": number,
   "seq": number,  // capture order
   "status": PageStatus,
   "reviewResult": "O" | "X_PHOTO" | "X_TEXT" | null,
@@ -1465,7 +1862,7 @@ None
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
+- 주인, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
 - 결과가 아직 없으면 해당 텍스트는 null이고 processing에 작업 상태(대기·진행 중·실패)가 담긴다 (SVR-009 결과 미생성 시 처리 상태 안내).
 - prevPageId·nextPageId로 검수 화면에서 앞뒤 페이지로 바로 이동 (WEB-009).
 
@@ -1560,7 +1957,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 CAPTURING일 때만 (그 외 409). 어떤 페이지 상태에서든 가능하고 순번은 유지된다.
+- 주인만. 책이 CAPTURING일 때만 (그 외 409). 어떤 페이지 상태에서든 가능하고 순번은 유지된다.
 - 새 사진을 S3에 먼저 저장한 뒤, 한 트랜잭션으로: 이 페이지의 진행 중 작업 CANCELED → 사진 v(n+1) 추가 → 현재 사진 교체 → 상태 UPLOADED, 판정·판정자·쪽번호·교열 건너뜀 초기화 → OCR 작업 등록 (SVR-010).
 - 저장이 실패하면 기존 사진과 결과가 그대로 남는다 (APP-008 취소·업로드 실패 시 기존 이미지 유지).
 - 이전 사진과 그 텍스트는 지우지 않고 이력으로 남는다. 재촬영 요청(RETAKE_REQUESTED)은 이 단계에서 해제된다.
@@ -1629,7 +2026,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 CAPTURING일 때만.
+- 주인만. 책이 CAPTURING일 때만.
 - 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경). 그 외(OCR·교열 진행 중, 재촬영 대기, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
 - O → VERIFIED, X_PHOTO → RETAKE_REQUESTED (앱 재촬영 목록에 나타남), X_TEXT → CORRECTION_PENDING (SVR-011).
 - 판정자·시각 기록, 응답에 갱신된 진행률 포함.
@@ -1717,7 +2114,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 CAPTURING일 때만. 검증 완료 이후의 오타는 DAISY 검수(메타데이터)에서 고친다.
+- 주인만. 책이 CAPTURING일 때만. 검증 완료 이후의 오타는 DAISY 검수(메타데이터)에서 고친다.
 - 고칠 수 있는 페이지 상태: PROOF_DONE, CORRECTION_PENDING. VERIFIED는 먼저 판정을 바꿔야 함 (409 INVALID_STATE).
 - baseVersion이 현재 사진 기준 최신 버전이 아니면 409 VERSION_CONFLICT + 최신 텍스트 (SVR-012 다른 사람이 먼저 수정한 경우 최신본 안내).
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (이전 버전 보존). CORRECTION_PENDING이었으면 PROOF_DONE으로 돌아가 다시 판정을 기다린다.
@@ -1751,7 +2148,7 @@ PageStatus =
 
 텍스트 버전 이력
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-012, WEB-011
 
@@ -1781,7 +2178,7 @@ None
 | 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 최신 버전부터.
+- 주인, 관리자. 최신 버전부터.
 - 기본은 현재 사진의 버전만. allImages=true면 재촬영 전 사진의 텍스트까지 (imageVersion으로 구분).
 
 ##### Types
@@ -1803,7 +2200,7 @@ TextVersion {
 
 #### completeVerification
 
-`POST /api/v1/projects/{projectId}/verify-complete`
+`POST /api/v1/books/{bookId}/verify-complete`
 
 검증 완료 → 메타데이터 작업 등록
 
@@ -1812,7 +2209,7 @@ TextVersion {
 - **Requirements**: SVR-013, SVR-018, WEB-012
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -1824,8 +2221,8 @@ None
 **202** 메타데이터 작업 등록
 ```json
 {
-  "projectStatus": ProjectStatus,
-  "job": ProjectJob,
+  "bookStatus": BookStatus,
+  "job": BookJob,
 }
 ```
 
@@ -1834,19 +2231,19 @@ None
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | PAGES_NOT_VERIFIED | 검증이 끝나지 않은 페이지가 있습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 CAPTURING일 때만.
+- 주인만. 책이 CAPTURING일 때만.
 - 막는 조건 (SVR-013): 페이지가 없음, O 판정이 안 된 페이지, 재촬영 대기 페이지, 1부터 마지막 순번 사이의 빈 순번(촬영 누락). 하나라도 있으면 409 PAGES_NOT_VERIFIED + 해당 목록.
-- 통과하면 한 트랜잭션으로 프로젝트를 METADATA_RUNNING으로 바꾸고 METADATA 작업 등록 (SVR-018). 이 시점부터 페이지 텍스트는 고정된다.
-- 작업이 실패하면 프로젝트는 METADATA_RUNNING에 머물고 상세의 currentJob이 FAILED로 보인다. 재처리는 관리자 작업 재처리 API로.
+- 통과하면 한 트랜잭션으로 책을 METADATA_RUNNING으로 바꾸고 METADATA 작업 등록 (SVR-018). 이 시점부터 페이지 텍스트는 고정된다.
+- 작업이 실패하면 책은 METADATA_RUNNING에 머물고 상세의 currentJob이 FAILED로 보인다. 재처리는 관리자 작업 재처리 API로.
 
 ##### Types
 ```
-ProjectStatus =
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -1854,7 +2251,7 @@ ProjectStatus =
   | "FINAL_REVIEW"
   | "COMPLETED"
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
@@ -1865,16 +2262,16 @@ ProjectJob {
 
 #### getMetadata
 
-`GET /api/v1/projects/{projectId}/metadata`
+`GET /api/v1/books/{bookId}/metadata`
 
 최신 DAISY 구조 (블록 json)
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-014, WEB-009, WEB-012, WEB-013
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -1893,7 +2290,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
-  "job": ProjectJob | null,
+  "job": BookJob | null,
 }
 ```
 
@@ -1902,10 +2299,10 @@ None
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
+- 주인, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
 - 아직 없으면 404가 아니라 200 + status(NOT_STARTED·PROCESSING·FAILED)와 작업 정보 (SVR-014 미생성 시 처리 상태 안내).
 - 블록 종류(MetadataBlock.type)와 필드는 AI 담당과 최종 확정 예정인 초안.
 
@@ -1916,7 +2313,7 @@ MetadataDocument {
   "blocks": MetadataBlock[],
 }
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
@@ -1949,7 +2346,7 @@ MetadataBlock {
 
 #### updateMetadata
 
-`PUT /api/v1/projects/{projectId}/metadata`
+`PUT /api/v1/books/{bookId}/metadata`
 
 DAISY 구조 수정 (새 버전, 버전 충돌 검사)
 
@@ -1958,7 +2355,7 @@ DAISY 구조 수정 (새 버전, 버전 충돌 검사)
 - **Requirements**: SVR-014, WEB-012
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -1982,7 +2379,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
-  "job": ProjectJob | null,
+  "job": BookJob | null,
 }
 ```
 
@@ -1992,12 +2389,12 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | VERSION_CONFLICT | 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요 (최신 버전은 3입니다) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 METADATA_REVIEW일 때만 (최종 확인 중이면 관장이 먼저 검수 화면으로 되돌려야 함).
+- 주인만. 책이 METADATA_REVIEW일 때만 (최종 확인 중이면 먼저 검수 화면으로 되돌리기(return)를 해야 함).
 - baseVersion이 최신이 아니면 409 VERSION_CONFLICT + 최신 버전 정보.
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (SVR-014 수정본을 새 버전으로 저장). 기준 버전과 달라진 블록은 서버가 editedByHuman=true로 표시해, 규칙을 다시 돌려도 덮어쓰지 않게 한다 (6.5).
 
@@ -2008,7 +2405,7 @@ MetadataDocument {
   "blocks": MetadataBlock[],
 }
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
@@ -2041,7 +2438,7 @@ MetadataBlock {
 
 #### buildBook
 
-`POST /api/v1/projects/{projectId}/build`
+`POST /api/v1/books/{bookId}/build`
 
 HWP 변환 작업 등록 (실패 시 재요청)
 
@@ -2050,7 +2447,7 @@ HWP 변환 작업 등록 (실패 시 재요청)
 - **Requirements**: SVR-015, SVR-018, WEB-012
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -2062,8 +2459,8 @@ None
 **202** 변환 작업 등록
 ```json
 {
-  "projectStatus": ProjectStatus,
-  "job": ProjectJob,
+  "bookStatus": BookStatus,
+  "job": BookJob,
 }
 ```
 
@@ -2072,20 +2469,20 @@ None
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | METADATA_NOT_READY | 메타데이터가 아직 만들어지지 않았습니다 |
 | 409 | JOB_IN_PROGRESS | 이미 진행 중인 작업이 있습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 주인만. 프로젝트가 METADATA_REVIEW일 때만. 메타데이터가 없으면 409 METADATA_NOT_READY.
-- 한 트랜잭션으로 프로젝트를 CONVERTING으로 바꾸고 최신 메타데이터 버전으로 HWP_EXPORT 작업 등록 (SVR-015, SVR-018).
-- 변환이 끝나면 워커가 완성 파일을 저장하고 프로젝트를 FINAL_REVIEW로 바꾸며, 제작 담당자에게 변환 완료 메일 (SVR-017).
-- 변환이 실패하면 프로젝트는 METADATA_REVIEW로 돌아가고 currentJob에 실패 사유가 남는다. 다시 이 API를 부르면 재시도 (SVR-015 실패 시 사유 안내 및 재시도).
+- 주인만. 책이 METADATA_REVIEW일 때만. 메타데이터가 없으면 409 METADATA_NOT_READY.
+- 한 트랜잭션으로 책을 CONVERTING으로 바꾸고 최신 메타데이터 버전으로 HWP_EXPORT 작업 등록 (SVR-015, SVR-018).
+- 변환이 끝나면 워커가 완성 파일을 저장하고 책을 FINAL_REVIEW로 바꾸며, 제작 담당자에게 변환 완료 메일 (SVR-017).
+- 변환이 실패하면 책은 METADATA_REVIEW로 돌아가고 currentJob에 실패 사유가 남는다. 다시 이 API를 부르면 재시도 (SVR-015 실패 시 사유 안내 및 재시도).
 
 ##### Types
 ```
-ProjectStatus =
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -2093,7 +2490,7 @@ ProjectStatus =
   | "FINAL_REVIEW"
   | "COMPLETED"
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
@@ -2104,16 +2501,16 @@ ProjectJob {
 
 #### approveBook
 
-`POST /api/v1/projects/{projectId}/final-approve`
+`POST /api/v1/books/{bookId}/final-approve`
 
-최종 승인 → 완료
+최종 승인 → 완료 (주인)
 
-- **Auth**: FINAL_REVIEWER
+- **Auth**: PRODUCER
 - **Client**: WEB
 - **Requirements**: SVR-015, WEB-013
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -2130,16 +2527,17 @@ None
 ```json
 {
   "id": number,
-  "name": string,
-  "bookTitle": string,
+  "projectId": number,
+  "title": string,
   "author": string | null,
   "publisher": string | null,
   "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
+  "status": BookStatus,
   "progress": Progress,
-  "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
   "isbn": string | null,
   "pageCounts": {
     "UPLOADED": number,
@@ -2149,7 +2547,7 @@ None
     "RETAKE_REQUESTED": number,
     "CORRECTION_PENDING": number,
   },
-  "currentJob": ProjectJob | null,
+  "currentJob": BookJob | null,
   "latestMetadataVersion": number | null,
   "latestBookFile": {
     "version": number,
@@ -2167,18 +2565,18 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | BOOK_FILE_CHANGED | 확인한 파일보다 새 파일이 있습니다. 다시 확인해 주세요 (최신 파일 버전은 2입니다) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 관장(FINAL_REVIEWER)만. 프로젝트가 FINAL_REVIEW일 때만.
-- bookFileVersion은 관장이 미리보기로 확인한 완성 파일 버전. 최신 파일과 다르면 409 BOOK_FILE_CHANGED (확인하지 않은 파일을 승인하는 일 방지).
+- 주인(프로젝트 주인)만. 책이 FINAL_REVIEW일 때만. 1차는 기관 담당자 한 명이 제작과 최종 승인을 모두 맡는다 (사람별 업무 배정은 이후 과제).
+- bookFileVersion은 제작 담당자가 미리보기로 확인한 완성 파일 버전. 최신 파일과 다르면 409 BOOK_FILE_CHANGED (확인하지 않은 파일을 승인하는 일 방지).
 - 승인자·시각을 기록하고 COMPLETED로 변경 (SVR-015, WEB-013 최종 완료). 이후 내보내기 가능.
 
 ##### Types
 ```
-ProjectStatus =
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -2192,7 +2590,7 @@ Progress {
   "percent": number,  // 0-100
 }
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
@@ -2203,42 +2601,39 @@ ProjectJob {
 
 #### returnToReview
 
-`POST /api/v1/projects/{projectId}/return`
+`POST /api/v1/books/{bookId}/return`
 
-최종 확인에서 DAISY 검수로 복귀
+최종 확인에서 DAISY 검수로 복귀 (주인)
 
-- **Auth**: FINAL_REVIEWER
+- **Auth**: PRODUCER
 - **Client**: WEB
 - **Requirements**: WEB-013
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
 
 ##### Body
-```json
-{
-  "reason": string,  // max 500
-}
-```
+None
 
 ##### Success Response
 **200** 되돌림 완료
 ```json
 {
   "id": number,
-  "name": string,
-  "bookTitle": string,
+  "projectId": number,
+  "title": string,
   "author": string | null,
   "publisher": string | null,
   "coverUrl": string(url) | null,  // presigned, 5 min
-  "status": ProjectStatus,
+  "status": BookStatus,
   "progress": Progress,
-  "owner": { "id": number, "name": string },
   "createdAt": string(datetime),
   "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
   "isbn": string | null,
   "pageCounts": {
     "UPLOADED": number,
@@ -2248,7 +2643,7 @@ None
     "RETAKE_REQUESTED": number,
     "CORRECTION_PENDING": number,
   },
-  "currentJob": ProjectJob | null,
+  "currentJob": BookJob | null,
   "latestMetadataVersion": number | null,
   "latestBookFile": {
     "version": number,
@@ -2263,20 +2658,19 @@ None
 ##### Error Response
 | Status | Code | 설명 |
 | --- | --- | --- |
-| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ##### Memo
-- 관장만. 프로젝트가 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
-- reason은 제작 담당자에게 검수 요청 메일로 전달 (SVR-017). DB에는 저장하지 않는다.
+- 주인(프로젝트 주인)만. 책이 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
+- 최종 확인 중 고칠 곳을 발견했을 때 쓴다. 요청 본문은 없다 (같은 사람이 고치므로 사유 메일을 보내지 않음).
 - 제작 담당자는 DAISY 구조를 고친 뒤 다시 HWP 변환을 요청한다.
 
 ##### Types
 ```
-ProjectStatus =
+BookStatus =
   | "CAPTURING"
   | "METADATA_RUNNING"
   | "METADATA_REVIEW"
@@ -2290,7 +2684,7 @@ Progress {
   "percent": number,  // 0-100
 }
 
-ProjectJob {
+BookJob {
   "type": "METADATA" | "HWP_EXPORT",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
@@ -2301,16 +2695,16 @@ ProjectJob {
 
 #### exportBook
 
-`GET /api/v1/projects/{projectId}/export`
+`GET /api/v1/books/{bookId}/export`
 
 완성 파일 다운로드 URL + 다운로드 기록
 
-- **Auth**: PRODUCER, FINAL_REVIEWER, ADMIN
+- **Auth**: PRODUCER, ADMIN
 - **Client**: WEB
 - **Requirements**: SVR-016, WEB-006
 
 ##### URL Params
-- `projectId`: number
+- `bookId`: number
 
 ##### Query Strings
 None
@@ -2335,12 +2729,12 @@ None
 | --- | --- | --- |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 404 | BOOK_FILE_NOT_FOUND | 완성된 도서 파일이 없습니다 |
 | 409 | NOT_COMPLETED | 최종 승인이 끝나지 않은 도서입니다 |
 
 ##### Memo
-- 주인, 관장, 관리자. 프로젝트가 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 프로젝트 안내).
+- 주인, 관리자. 책이 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 도서 안내).
 - 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고, 다운로드 기록(export_logs)을 남긴다.
 - 파일이 없으면 404 BOOK_FILE_NOT_FOUND (SVR-016 파일 없음 안내).
 
@@ -2444,7 +2838,7 @@ AdminUser {
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,
@@ -2475,7 +2869,7 @@ None
 ##### Body
 ```json
 {
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN",
+  "role": "PRODUCER" | "ADMIN",
   "org": string,  // max 100
 }
 ```
@@ -2489,7 +2883,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,
@@ -2511,7 +2905,7 @@ None
 ##### Memo
 - 관리자만. 승인 대기(PENDING) 사용자만 (이미 처리됐으면 409 ALREADY_PROCESSED, SVR-005 이미 처리된 사용자는 변경 없음).
 - 관리자 여럿이 동시에 승인·반려해도 하나만 반영되고 결과 메일도 한 번만 보낸다 (나머지는 409 ALREADY_PROCESSED).
-- 역할(제작 담당자·관장·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
+- 역할(제작 담당자·관리자)과 소속 기관을 정하고, 처리자·시각 기록 후 승인 결과 메일 발송 (SVR-005, SVR-017).
 
 ---
 
@@ -2547,7 +2941,7 @@ None
   "email": string,
   "org": string | null,
   "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
-  "role": "PRODUCER" | "FINAL_REVIEWER" | "ADMIN" | null,
+  "role": "PRODUCER" | "ADMIN" | null,
   "loginId": string | null,
   "socialProviders": ("GOOGLE" | "APPLE")[],
   "processedBy": { "id": number, "name": string } | null,
@@ -2590,6 +2984,7 @@ None
 - `status`: "PENDING" | "RUNNING" | "DONE" | "FAILED" | "CANCELED"
 - `type`: "OCR" | "PROOFREAD" | "METADATA" | "HWP_EXPORT"
 - `projectId`: number
+- `bookId`: number
 - `page`: number (default 0)
 - `size`: number (default 20)
 
@@ -2626,6 +3021,8 @@ AdminJob {
   "status": "PENDING" | "RUNNING" | "DONE" | "FAILED" | "CANCELED",
   "projectId": number,
   "projectName": string,
+  "bookId": number,
+  "bookTitle": string,
   "pageId": number | null,
   "pageSeq": number | null,
   "attempts": number,
@@ -2677,6 +3074,8 @@ None
   "status": "PENDING" | "RUNNING" | "DONE" | "FAILED" | "CANCELED",
   "projectId": number,
   "projectName": string,
+  "bookId": number,
+  "bookTitle": string,
   "pageId": number | null,
   "pageSeq": number | null,
   "attempts": number,
@@ -2700,7 +3099,7 @@ None
 
 ##### Memo
 - 관리자만. FAILED 작업만 (SVR-020 실패 작업 재처리).
-- 대상이 아직 그 작업을 기다리는 상태여야 한다. 페이지 작업은 같은 사진이 현재 사진이고 다음 단계로 넘어가지 않았을 때, 메타데이터 작업은 프로젝트가 METADATA_RUNNING일 때. HWP 변환 실패는 제작 담당자가 변환을 다시 요청하는 방식이라 여기서 받지 않는다. 조건이 안 맞으면 409 JOB_NOT_RETRYABLE.
+- 대상이 아직 그 작업을 기다리는 상태여야 한다. 페이지 작업은 같은 사진이 현재 사진이고 다음 단계로 넘어가지 않았을 때, 메타데이터 작업은 책이 METADATA_RUNNING일 때. 삭제된 책·프로젝트의 작업은 404 JOB_NOT_FOUND. HWP 변환 실패는 제작 담당자가 변환을 다시 요청하는 방식이라 여기서 받지 않는다. 조건이 안 맞으면 409 JOB_NOT_RETRYABLE.
 - 같은 대상에 진행 중인 작업이 있으면 409 JOB_IN_PROGRESS.
 - PENDING으로 되돌린다. 시도 횟수(attempts)는 그대로 두고 최대 시도 횟수를 attempts + 3으로 늘린다 (시도 이력 번호가 4, 5, 6으로 이어져 job_attempts 중복이 생기지 않음).
 - available_at은 지금으로, worker_id·locked_at·heartbeat_at·finished_at은 비운다. 이전 시도 이력은 그대로 남는다.
@@ -2723,7 +3122,7 @@ JobAttempt {
 
 `GET /api/v1/admin/stats`
 
-전체 현황 (사용자·프로젝트·작업 수)
+전체 현황 (사용자·책·작업 수)
 
 - **Auth**: ADMIN
 - **Client**: WEB
@@ -2747,7 +3146,7 @@ None
     "approved": number,
     "rejected": number,
   },
-  "projectsByStatus": {
+  "booksByStatus": {
     "CAPTURING": number,
     "METADATA_RUNNING": number,
     "METADATA_REVIEW": number,
@@ -2774,9 +3173,9 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
-- 관리자만. 사용자 승인 상태별, 프로젝트 진행 단계별, 작업 상태별 수 (3.3.2 관리자 전체 현황).
+- 관리자만. 사용자 승인 상태별, 책 진행 단계별, 작업 상태별 수 (3.3.2 관리자 전체 현황). 탈퇴한 사용자는 세지 않는다.
 - 대기 작업 수(jobsByStatus.PENDING)는 운영 모니터링(INF-004)에서 보는 값과 같은 기준.
-- 삭제된 프로젝트는 집계에서 제외한다.
+- 삭제된 프로젝트·책은 집계에서 제외한다.
 
 ---
 

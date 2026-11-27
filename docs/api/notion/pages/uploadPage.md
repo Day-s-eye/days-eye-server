@@ -1,6 +1,6 @@
 # uploadPage
 
-`POST /api/v1/projects/{projectId}/pages`
+`POST /api/v1/books/{bookId}/pages`
 
 사진 업로드 → 페이지 생성·OCR 작업 등록
 
@@ -9,7 +9,7 @@
 - **Requirements**: SVR-007, SVR-018, APP-005
 
 ## URL Params
-- `projectId`: number
+- `bookId`: number
 
 ## Query Strings
 None
@@ -49,12 +49,12 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (1 이상이어야 합니다) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
 | 409 | SEQ_DUPLICATE | 이미 등록된 순번입니다. 사진을 바꾸려면 재촬영을 이용해 주세요 (중복) |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 
 ## Memo
-- 주인만. 프로젝트가 CAPTURING(촬영·검수 중)일 때만 (그 외 409 INVALID_STATE).
+- 주인만. 책이 CAPTURING(촬영·검수 중)일 때만 (그 외 409 INVALID_STATE).
 - 형식·크기 검사(jpg/png 매직 바이트, 10MB) → S3 저장 → 한 트랜잭션으로 페이지 생성, 사진 v1 추가, 현재 사진 연결, OCR 작업 등록 (SVR-018 저장과 함께 등록).
 - S3 저장이나 DB 저장이 실패하면 페이지와 작업을 만들지 않는다 (재시도 가능).
 - 같은 순번이 이미 있으면 409 SEQ_DUPLICATE + 이미 있는 페이지 정보. 앱은 재전송한 사진이 이미 저장된 것인지 이 정보로 판단한다 (업로드 재시도 시 중복 방지).

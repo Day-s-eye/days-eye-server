@@ -5,15 +5,17 @@ Project days_eye {
 
   기본 전제
   - 파일 본문(이미지, md, json, hwp)은 전부 S3. DB에는 키만 저장
-  - 워커(Python)는 워커용 DB 계정으로 jobs, job_attempts, pages, page_texts, metadata_versions, book_files, projects(status)에 직접 접근
+  - 워커(Python)는 워커용 DB 계정으로 jobs, job_attempts, pages, page_texts, metadata_versions, book_files, books(status), notification_logs에 직접 접근
+  - 프로젝트는 여러 권을 묶는 단위, 촬영·검수·메타데이터·변환·승인은 책(books)마다 따로 진행 (2026-11-27)
   - OCR/교열 결과 = md + json, 메타데이터 결과 = 블록 단위 json (md는 json에서 생성)
 
   S3 키 규칙
-  - projects/{projectId}/pages/{pageId}/img/v{version}/original.{jpg|png} | thumb.jpg  (version = page_images.version, 썸네일은 서버가 만듦)
-  - projects/{projectId}/pages/{pageId}/texts/v{version}.md | v{version}.json
-  - projects/{projectId}/metadata/v{version}.json   (metadata_versions)
-  - projects/{projectId}/books/v{version}.hwpx      (book_files)
-  - projects/{projectId}/cover.{jpg|png}            (projects.cover_key, 교체 시 덮어씀)
+  - books/{bookId}/pages/{pageId}/img/v{version}/original.{jpg|png} | thumb.jpg  (version = page_images.version, 썸네일은 서버가 만듦)
+  - books/{bookId}/pages/{pageId}/texts/v{version}.md | v{version}.json
+  - books/{bookId}/metadata/v{version}.json   (metadata_versions)
+  - books/{bookId}/files/v{version}.hwpx      (book_files)
+  - books/{bookId}/cover.{jpg|png}            (books.cover_key, 교체 시 덮어씀)
+  - 2026-11-27 이전에 만든 파일은 projects/{id}/... 키 그대로 DB에 남아 있음 (옮긴 책의 id = 원래 프로젝트 id)
 
   시각·자동 갱신 규칙 (서버·워커 공통)
   - datetime 컬럼은 전부 UTC로 저장. API는 서울 시간(+09:00)으로 바꿔 응답. 워커도 DB 연결 시 time_zone '+00:00'으로 맞춤
@@ -29,7 +31,6 @@ enum approval_status {
 }
 enum user_role {
   PRODUCER
-  FINAL_REVIEWER
   ADMIN
 }
 enum social_provider {
@@ -40,7 +41,7 @@ enum code_purpose {
   FIND_ID
   RESET_PW
 }
-enum project_status {
+enum book_status {
   CAPTURING
   METADATA_RUNNING
   METADATA_REVIEW
@@ -128,13 +129,18 @@ Table users {
   reject_reason varchar(255)
   terms_agreed_at datetime [not null, note: '소셜 가입도 약관 동의 단계를 거침']
   last_login_at datetime [note: '로그인 방식과 관계없이 기록 (SVR-001)']
+  withdrawn_at datetime [note: '회원 탈퇴 시각. 값이 있으면 이름·이메일·소속은 익명 값으로 바뀌어 있고 로그인 수단(local_credentials, social_accounts)은 지워짐']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
   updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
     approval_status
   }
-  Note: '사람 자체의 정보. 로그인 수단은 local_credentials, social_accounts에 따로 둠'
+  Note: '''
+  사람 자체의 정보. 로그인 수단은 local_credentials, social_accounts에 따로 둠
+  탈퇴: 행은 남기고(작업·검수 기록의 참조) name = '탈퇴한 사용자', email = 'withdrawn-{id}@deleted.invalid', org = null로 바꿈.
+  같은 이메일·아이디로 바로 다시 가입할 수 있음 (새 계정)
+  '''
 }
 
 Table local_credentials {
@@ -196,28 +202,44 @@ Table projects {
   id bigint [pk, increment]
   owner_id bigint [not null, ref: > users.id]
   name varchar(100) [not null]
-  book_title varchar(255) [not null]
-  author varchar(255)
-  publisher varchar(255)
-  isbn varchar(20)
-  cover_key varchar(512) [note: '표지 이미지 S3 키 (WEB-005)']
-  status project_status [not null, default: 'CAPTURING']
-  final_approved_by bigint [ref: > users.id]
-  final_approved_at datetime
-  deleted_at datetime [note: '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 모든 API에서 없는 것으로 취급']
+  deleted_at datetime [note: '삭제 시각. 값이 있으면 삭제된 프로젝트 (삭제 표시 방식). 그 아래 책·페이지까지 모든 API에서 없는 것으로 취급']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
   updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
     (owner_id, deleted_at)
+  }
+  Note: '여러 권을 묶는 단위 (예: 시리즈, 기증 묶음). 진행 상태는 책마다 있음'
+}
+
+Table books {
+  id bigint [pk, increment]
+  project_id bigint [not null, ref: > projects.id]
+  title varchar(255) [not null]
+  author varchar(255)
+  publisher varchar(255)
+  isbn varchar(20)
+  cover_key varchar(512) [note: '표지 이미지 S3 키 (WEB-005)']
+  status book_status [not null, default: 'CAPTURING']
+  final_approved_by bigint [ref: > users.id]
+  final_approved_at datetime
+  deleted_at datetime [note: '책 한 권만 지운 시각. 프로젝트가 삭제돼도(projects.deleted_at) 없는 것으로 취급']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
+
+  indexes {
+    (project_id, deleted_at)
     status
   }
-  Note: '진행률은 저장하지 않고 pages.status 집계로 계산'
+  Note: '''
+  책 한 권. 촬영·검수·메타데이터·변환·최종 승인을 책마다 진행. 진행률은 저장하지 않고 pages.status 집계로 계산
+  V4에서 기존 프로젝트마다 같은 id의 책 1권을 만들어 옮김 (pages·jobs 등의 값은 그대로 두고 컬럼 이름만 book_id로)
+  '''
 }
 
 Table pages {
   id bigint [pk, increment]
-  project_id bigint [not null, ref: > projects.id]
+  book_id bigint [not null, ref: > books.id]
   seq int [not null, note: '촬영 순번. 재촬영해도 유지']
   current_image_id bigint [ref: > page_images.id, note: '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움']
   status page_status [not null, default: 'UPLOADED']
@@ -230,8 +252,8 @@ Table pages {
   updated_at datetime [not null, default: `CURRENT_TIMESTAMP`, note: '수정 시 자동 갱신 (ON UPDATE CURRENT_TIMESTAMP)']
 
   indexes {
-    (project_id, seq) [unique]
-    (project_id, status)
+    (book_id, seq) [unique]
+    (book_id, status)
   }
   Note: '책의 한 쪽. 사진은 page_images, 텍스트는 page_texts에 버전으로 쌓음'
 }
@@ -281,7 +303,7 @@ Table page_texts {
 Table jobs {
   id bigint [pk, increment]
   type job_type [not null]
-  project_id bigint [not null, ref: > projects.id, note: '모든 작업은 어느 책의 작업인지 기록']
+  book_id bigint [not null, ref: > books.id, note: '모든 작업은 어느 책의 작업인지 기록']
   page_id bigint [ref: > pages.id, note: 'OCR, PROOFREAD일 때만. METADATA, HWP_EXPORT는 null']
   image_id bigint [ref: > page_images.id, note: 'OCR, PROOFREAD일 때 대상 사진. 현재 사진이 아니면 늦은 결과를 버림']
   status job_status [not null, default: 'PENDING']
@@ -302,14 +324,14 @@ Table jobs {
 
   indexes {
     (type, status, created_at)
-    project_id
+    book_id
     page_id
   }
   Note: '''
   active_key 실제 DDL (Flyway에서 직접 작성):
     active_key VARCHAR(100) GENERATED ALWAYS AS (
       CASE WHEN status IN ('PENDING','RUNNING')
-           THEN CONCAT(type, ':', project_id, ':', IFNULL(page_id, 0)) END
+           THEN CONCAT(type, ':', book_id, ':', IFNULL(page_id, 0)) END
     ) STORED, UNIQUE KEY uk_jobs_active (active_key)
 
   선점(워커): SELECT ... WHERE type=? AND status='PENDING'
@@ -321,7 +343,7 @@ Table jobs {
   재처리(서버, retryJob): FAILED → PENDING. attempts는 그대로 두고 max_attempts = attempts + 3,
               available_at = NOW(), worker_id·locked_at·heartbeat_at·finished_at = NULL
               (attempts를 0으로 되돌리면 job_attempts의 (job_id, attempt_no) 중복으로 선점이 계속 실패함)
-  취소(서버): 프로젝트 삭제·재촬영 때 같은 트랜잭션에서 대상 작업 PENDING·RUNNING → CANCELED, finished_at 기록,
+  취소(서버): 프로젝트·책 삭제, 회원 탈퇴, 재촬영 때 같은 트랜잭션에서 대상 작업 PENDING·RUNNING → CANCELED, finished_at 기록,
               끝나지 않은 job_attempts도 result=CANCELED, finished_at 기록.
               워커는 완료 보고 때 status가 RUNNING이고 worker_id가 자기 것인지 확인하고, 아니면 결과를 버림
   CHECK (Flyway): OCR/PROOFREAD는 page_id, image_id 필수 / METADATA/HWP_EXPORT는 둘 다 null
@@ -347,8 +369,8 @@ Table job_attempts {
 // ───────── 산출물·로그 (SVR-013~017) ─────────
 Table metadata_versions {
   id bigint [pk, increment]
-  project_id bigint [not null, ref: > projects.id]
-  version int [not null, note: '프로젝트 안에서 1부터. 수정할 때마다 +1']
+  book_id bigint [not null, ref: > books.id]
+  version int [not null, note: '책 안에서 1부터. 수정할 때마다 +1']
   source metadata_source [not null, note: 'RULE = 워커 생성, HUMAN = 검수자 수정본']
   base_version int [note: 'HUMAN 수정 시 기준 버전 (SVR-014 충돌 검사)']
   s3_key varchar(512) [not null, note: '블록 단위 json']
@@ -357,18 +379,18 @@ Table metadata_versions {
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
-    (project_id, version) [unique]
+    (book_id, version) [unique]
   }
   Note: '''
   DAISY 구조(메타데이터) 버전. 덮어쓰지 않고 쌓음
-  Flyway에서 추가: UNIQUE (id, project_id) → book_files가 같은 책의 메타데이터만 가리키도록 복합 외래키로 사용
+  Flyway에서 추가: UNIQUE (id, book_id) → book_files가 같은 책의 메타데이터만 가리키도록 복합 외래키로 사용
   '''
 }
 
 Table book_files {
   id bigint [pk, increment]
-  project_id bigint [not null, ref: > projects.id]
-  version int [not null, note: '프로젝트 안에서 1부터. 다시 변환할 때마다 +1']
+  book_id bigint [not null, ref: > books.id]
+  version int [not null, note: '책 안에서 1부터. 다시 변환할 때마다 +1']
   metadata_version_id bigint [not null, ref: > metadata_versions.id, note: '어느 메타데이터 버전으로 만든 파일인지']
   format file_format [not null, note: 'HWP 또는 HWPX (형식 미정이라 컬럼으로 둠)']
   s3_key varchar(512) [not null]
@@ -376,17 +398,17 @@ Table book_files {
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
-    (project_id, version) [unique]
+    (book_id, version) [unique]
   }
   Note: '''
   완성 도서 파일(HWP 변환 결과). 내려받을 수 있는 건 이 테이블뿐
-  Flyway에서 추가: FOREIGN KEY (metadata_version_id, project_id) REFERENCES metadata_versions (id, project_id)
+  Flyway에서 추가: FOREIGN KEY (metadata_version_id, book_id) REFERENCES metadata_versions (id, book_id)
   '''
 }
 
 Table export_logs {
   id bigint [pk, increment]
-  book_file_id bigint [not null, ref: > book_files.id, note: '내려받은 파일. 프로젝트는 이 파일을 통해 알 수 있음']
+  book_file_id bigint [not null, ref: > book_files.id, note: '내려받은 파일. 책은 이 파일을 통해 알 수 있음']
   exported_by bigint [not null, ref: > users.id]
   exported_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
@@ -400,7 +422,7 @@ Table notification_logs {
   type notification_type [not null]
   user_id bigint [ref: > users.id, note: '받는 사람. 사용자가 아닌 운영 주소로 보낼 때만 null']
   email varchar(255) [not null, note: '보낸 시점의 주소 (나중에 사용자가 이메일을 바꿔도 기록 유지)']
-  project_id bigint [ref: > projects.id, note: '프로젝트 관련 알림일 때만']
+  book_id bigint [ref: > books.id, note: '책 관련 알림(변환 완료, 작업 실패)일 때만']
   status notification_status [not null, default: 'PENDING']
   attempts int [not null, default: 0]
   last_error text [note: '마지막 실패 사유']
@@ -412,6 +434,7 @@ Table notification_logs {
   }
   Note: '''
   받는 사람 1명당 1행. 인증 코드 원문 등 메일 본문은 저장하지 않음
+  회원 탈퇴 시 그 사용자 행의 email도 익명 값으로 바꿈
   가입 승인 요청(SIGNUP_REQUEST)은 승인된 ADMIN 전원에게 보냄 (사람마다 1행)
   서버가 트랜잭션 커밋 후 발송하고, 실패하면 바로 최대 3회 재시도 → SENT 또는 FAILED (재시도 스케줄러 없음)
   '''

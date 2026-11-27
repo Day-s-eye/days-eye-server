@@ -39,9 +39,10 @@ public class AdminJobController {
             @RequestParam(required = false) JobStatus status,
             @RequestParam(required = false) JobType type,
             @RequestParam(required = false) Long projectId,
+            @RequestParam(required = false) Long bookId,
             @RequestParam(defaultValue = "0") @Min(value = 0, message = "0 이상") int page,
             @RequestParam(defaultValue = "20") @Min(value = 1, message = "1~100") @Max(value = 100, message = "1~100") int size) {
-        return adminJobService.list(status, type, projectId, page, size);
+        return adminJobService.list(status, type, projectId, bookId, page, size);
     }
 
     @Operation(summary = "실패 작업 재처리")

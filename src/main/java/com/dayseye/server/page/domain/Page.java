@@ -34,8 +34,8 @@ public class Page {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "project_id", nullable = false)
-    private Long projectId;
+    @Column(name = "book_id", nullable = false)
+    private Long bookId;
 
     @Column(nullable = false)
     private int seq;
@@ -72,9 +72,9 @@ public class Page {
     private LocalDateTime updatedAt;
 
     /** 업로드: UPLOADED로 시작. 사진은 페이지 id가 생긴 뒤 attachFirstImage로 연결한다 (서로 참조하는 외래키) */
-    public static Page uploaded(long projectId, int seq, LocalDateTime nowUtc) {
+    public static Page uploaded(long bookId, int seq, LocalDateTime nowUtc) {
         Page page = new Page();
-        page.projectId = projectId;
+        page.bookId = bookId;
         page.seq = seq;
         page.status = PageStatus.UPLOADED;
         page.proofSkipped = false;

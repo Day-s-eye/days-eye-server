@@ -6,10 +6,9 @@ import com.dayseye.server.production.dto.ExportResponse;
 import com.dayseye.server.production.dto.JobAccepted;
 import com.dayseye.server.production.dto.MetadataResponse;
 import com.dayseye.server.production.dto.MetadataUpdateRequest;
-import com.dayseye.server.production.dto.ReturnRequest;
 import com.dayseye.server.production.service.MetadataService;
 import com.dayseye.server.production.service.ProductionService;
-import com.dayseye.server.project.dto.ProjectDetail;
+import com.dayseye.server.book.dto.BookDetail;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,10 +25,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 제작 API (검증 완료, 메타데이터, HWP 변환, 최종 승인·되돌리기, 내보내기). 역할은 @PreAuthorize, 주인 확인은 서비스 */
+/** 제작 API (검증 완료, 메타데이터, HWP 변환, 최종 승인·되돌리기, 내보내기). 역할은 @PreAuthorize, 주인 확인은 서비스. 단계를 바꾸는 API는 모두 주인만 */
 @Tag(name = "제작")
 @RestController
-@RequestMapping("/api/v1/projects/{projectId}")
+@RequestMapping("/api/v1/books/{bookId}")
 @RequiredArgsConstructor
 public class ProductionController {
 
@@ -40,53 +39,52 @@ public class ProductionController {
     @PreAuthorize("hasRole('PRODUCER')")
     @PostMapping("/verify-complete")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public JobAccepted completeVerification(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId) {
-        return productionService.completeVerification(user, projectId);
+    public JobAccepted completeVerification(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
+        return productionService.completeVerification(user, bookId);
     }
 
     @Operation(summary = "DAISY 구조(메타데이터) 조회")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping("/metadata")
-    public MetadataResponse getMetadata(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId) {
-        return metadataService.get(user, projectId);
+    public MetadataResponse getMetadata(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
+        return metadataService.get(user, bookId);
     }
 
     @Operation(summary = "DAISY 구조 수정 (새 버전 저장)")
     @PreAuthorize("hasRole('PRODUCER')")
     @PutMapping("/metadata")
-    public MetadataResponse updateMetadata(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId,
+    public MetadataResponse updateMetadata(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId,
                                            @Valid @RequestBody MetadataUpdateRequest request) {
-        return metadataService.update(user, projectId, request.baseVersion(), request.document());
+        return metadataService.update(user, bookId, request.baseVersion(), request.document());
     }
 
     @Operation(summary = "HWP 변환 요청")
     @PreAuthorize("hasRole('PRODUCER')")
     @PostMapping("/build")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public JobAccepted buildBook(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId) {
-        return productionService.buildBook(user, projectId);
+    public JobAccepted buildBook(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
+        return productionService.buildBook(user, bookId);
     }
 
-    @Operation(summary = "최종 승인 (관장)")
-    @PreAuthorize("hasRole('FINAL_REVIEWER')")
+    @Operation(summary = "최종 승인")
+    @PreAuthorize("hasRole('PRODUCER')")
     @PostMapping("/final-approve")
-    public ProjectDetail approveBook(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId,
+    public BookDetail approveBook(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId,
                                      @Valid @RequestBody ApproveBookRequest request) {
-        return productionService.approveBook(user, projectId, request.bookFileVersion());
+        return productionService.approveBook(user, bookId, request.bookFileVersion());
     }
 
-    @Operation(summary = "검수 화면으로 되돌리기 (관장)")
-    @PreAuthorize("hasRole('FINAL_REVIEWER')")
+    @Operation(summary = "검수 화면으로 되돌리기")
+    @PreAuthorize("hasRole('PRODUCER')")
     @PostMapping("/return")
-    public ProjectDetail returnToReview(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId,
-                                        @Valid @RequestBody ReturnRequest request) {
-        return productionService.returnToReview(user, projectId, request.reason());
+    public BookDetail returnToReview(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
+        return productionService.returnToReview(user, bookId);
     }
 
     @Operation(summary = "완성 파일 다운로드")
-    @PreAuthorize("hasAnyRole('PRODUCER', 'FINAL_REVIEWER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PRODUCER', 'ADMIN')")
     @GetMapping("/export")
-    public ExportResponse exportBook(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId) {
-        return productionService.exportBook(user, projectId);
+    public ExportResponse exportBook(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
+        return productionService.exportBook(user, bookId);
     }
 }

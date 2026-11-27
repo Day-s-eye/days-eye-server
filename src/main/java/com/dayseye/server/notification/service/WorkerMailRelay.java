@@ -27,8 +27,9 @@ public class WorkerMailRelay {
     /** @return 발송을 시작한 메일 수 */
     public int relayPending() {
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT n.id, n.email, p.name, p.book_title FROM notification_logs n
-                JOIN projects p ON p.id = n.project_id
+                SELECT n.id, n.email, p.name, b.title FROM notification_logs n
+                JOIN books b ON b.id = n.book_id
+                JOIN projects p ON p.id = b.project_id
                 WHERE n.type = 'BUILD_DONE' AND n.status = 'PENDING' AND n.attempts = 0
                 ORDER BY n.id LIMIT 50
                 """);
@@ -38,11 +39,12 @@ public class WorkerMailRelay {
             if (jdbc.update("UPDATE notification_logs SET attempts = 1 WHERE id = ? AND status = 'PENDING' AND attempts = 0", id) != 1) {
                 continue;
             }
-            dispatcher.dispatch(id, new MailMessage((String) row.get("email"), PREFIX + "변환 완료: " + row.get("name"), """
-                    '%s'(%s) 프로젝트의 HWP 변환이 끝났습니다.
+            dispatcher.dispatch(id, new MailMessage((String) row.get("email"), PREFIX + "변환 완료: " + row.get("title"), """
+                    '%s' 프로젝트의 '%s' 책 HWP 변환이 끝났습니다.
 
-                    관장님의 최종 확인을 기다립니다. 고칠 내용이 있으면 관장님이 검수 화면으로 되돌려 메일로 알려 드립니다.
-                    """.formatted(row.get("name"), row.get("book_title"))));
+                    완성 파일을 미리보기로 확인한 뒤 최종 승인해 주세요.
+                    고칠 곳이 있으면 검수 화면으로 되돌려 DAISY 구조를 고친 뒤 다시 변환하면 됩니다.
+                    """.formatted(row.get("name"), row.get("title"))));
             started++;
         }
         if (started > 0) {

@@ -1,23 +1,19 @@
 package com.dayseye.server.project.dto;
 
-import com.dayseye.server.project.domain.ProjectStatus;
 import com.dayseye.server.user.dto.UserRef;
 import java.time.OffsetDateTime;
 
 /**
- * 프로젝트 목록의 한 줄.
+ * 프로젝트 목록의 한 줄. 진행 상태·진행률은 책마다 있어 여기에는 책 수만 준다.
  *
- * @param coverUrl 표지 presigned URL (5분 유효). 표지가 없으면 null
+ * @param bookCount          들어 있는 책 수 (삭제된 책 제외)
+ * @param completedBookCount 그중 완료(COMPLETED)된 책 수
  */
 public record ProjectSummary(
         long id,
         String name,
-        String bookTitle,
-        String author,
-        String publisher,
-        String coverUrl,
-        ProjectStatus status,
-        Progress progress,
+        int bookCount,
+        int completedBookCount,
         UserRef owner,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt) {
