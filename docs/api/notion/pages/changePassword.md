@@ -5,7 +5,7 @@
 비밀번호 변경 (모든 기기 로그아웃)
 
 - **Auth**: LOGIN
-- **Client**: APP
+- **Client**: APP, WEB
 - **Requirements**: SVR-004, APP-009
 
 ## URL Params

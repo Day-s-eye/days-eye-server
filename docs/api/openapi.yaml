@@ -87,7 +87,7 @@ x-error-codes:
   NOT_COMPLETED: {status: 409, message: 최종 승인이 끝나지 않은 도서입니다}
   ALREADY_PROCESSED: {status: 409, message: 이미 승인 또는 반려된 사용자입니다}
   JOB_NOT_RETRYABLE: {status: 409, message: 다시 처리할 수 없는 작업입니다}
-  LAST_ADMIN: {status: 409, message: 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요}
+  LAST_ADMIN: {status: 409, message: 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요}
   ACCOUNT_LOCKED: {status: 423, message: 로그인 시도가 많아 잠시 잠겼습니다}
   TOO_MANY_REQUESTS: {status: 429, message: 잠시 후 다시 시도해 주세요}
   INTERNAL_ERROR: {status: 500, message: 일시적인 오류가 발생했습니다}
@@ -480,6 +480,35 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountRejected'
+    patch:
+      tags:
+      - 사용자
+      operationId: updateMe
+      summary: 내 이름 수정
+      description: |
+        - 승인된 사용자만 (미승인은 403 NOT_APPROVED). 바꿀 수 있는 것은 이름뿐이다.
+        - 앞뒤 공백은 지우고 저장한다. 비우거나 null이면 400.
+        - 이메일·소속·역할은 바꾸지 않는다 (이메일 변경은 인증 절차가 필요해 보류, 소속·역할은 관리자가 정함).
+        - 정의되지 않은 필드를 보내면 무시하지 않고 400 INVALID_INPUT으로 거부한다.
+        - 웹 설정 화면용으로 팀 합의로 추가함 (2026-12-01).
+      x-requirements: [SVR-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeUpdateRequest'}
+      responses:
+        '200':
+          description: 수정한 내 정보
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeResponse'}
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       tags:
       - 사용자
@@ -527,7 +556,7 @@ paths:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               examples:
                 lastAdmin:
-                  value: {code: LAST_ADMIN, message: 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요, fields: []}
+                  value: {code: LAST_ADMIN, message: 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요, fields: []}
                 social:
                   value: {code: NO_LOCAL_ACCOUNT, message: 소셜 로그인으로 가입한 계정입니다, fields: []}
         '423':
@@ -1426,15 +1455,20 @@ paths:
     get:
       tags: [관리자]
       operationId: listUsersForApproval
-      summary: 사용자 목록 (승인 대기 거르기)
+      summary: 사용자 목록 (승인 상태·역할 거르기)
       description: |
-        - 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터).
+        - 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터). 탈퇴한 사용자는 나오지 않는다.
+        - 관리자 명단은 approvalStatus=APPROVED&role=ADMIN.
         - 웹에 관리자 화면이 없으면 1차로는 Swagger(/api/swagger-ui.html, 운영에서도 CloudFront /api/*로 접근)에서 직접 호출 (요구사항명세서 미결 사항).
       x-requirements: [SVR-005]
       parameters:
       - name: approvalStatus
         in: query
         schema: {type: string, enum: [PENDING, APPROVED, REJECTED], default: PENDING, x-db: users.approval_status}
+      - name: role
+        in: query
+        description: 역할로 거르기. 승인 대기는 역할이 없으므로 approvalStatus=APPROVED와 같이 쓴다 (예 관리자 명단 approvalStatus=APPROVED&role=ADMIN)
+        schema: {type: string, enum: [PRODUCER, ADMIN], x-db: users.role}
       - name: q
         in: query
         description: 이름, 이메일, 소속에서 부분 일치
@@ -1516,6 +1550,48 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               example: {code: ALREADY_PROCESSED, message: 이미 승인 또는 반려된 사용자입니다, fields: []}
+  /admin/users/{userId}/role:
+    parameters:
+    - $ref: '#/components/parameters/UserId'
+    put:
+      tags: [관리자]
+      operationId: changeUserRole
+      summary: 역할 변경 (관리자 지정·해제)
+      description: |
+        - 관리자만. 승인된(APPROVED) 사용자만 바꿀 수 있다. 승인 대기·반려된 사용자는 409 INVALID_STATE (역할은 가입 승인 때 정한다).
+        - 없거나 탈퇴한 사용자는 404 USER_NOT_FOUND. 지금과 같은 역할을 보내면 바꾸지 않고 200.
+        - 관리자를 제작 담당자로 내릴 때, 승인된 관리자가 그 사람 한 명뿐이면 409 LAST_ADMIN (본인을 내리는 것도 같음). 동시에 여러 명을 내려도 한 명은 남는다.
+        - 제작 담당자를 관리자로 올릴 때, 그 사람의 프로젝트에 완료되지 않은 책이 있으면 409 INVALID_STATE. 촬영·검수·승인은 주인(제작 담당자)만 할 수 있어 진행 중인 책이 멈추기 때문. 책을 마치거나 지운 뒤에 바꾼다.
+        - 역할은 요청마다 DB에서 읽으므로 바꾼 사람의 다음 요청부터 바로 적용된다 (다시 로그인할 필요 없음). 메일은 보내지 않는다.
+        - 웹 관리자 설정 화면(관리자 계정 추가·권한 해제)용으로 팀 합의로 추가함 (2026-12-01).
+      x-requirements: [SVR-005]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangeRoleRequest'}
+      responses:
+        '200':
+          description: 변경 완료 (또는 이미 그 역할)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUser'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409':
+          description: 승인되지 않은 사용자, 진행 중인 책이 있는 제작 담당자, 또는 마지막 관리자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                notApproved:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: [{field: userId, reason: 승인된 사용자만 역할을 바꿀 수 있습니다}]}
+                unfinishedBooks:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: [{field: role, reason: 완료되지 않은 책이 있는 사용자는 관리자로 바꿀 수 없습니다}]}
+                lastAdmin:
+                  value: {code: LAST_ADMIN, message: 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요, fields: []}
   /admin/jobs:
     get:
       tags: [관리자]
@@ -1910,6 +1986,14 @@ components:
           items: {type: string, enum: [GOOGLE, APPLE], x-db: social_accounts.provider}
         lastLoginAt: {type: [string, 'null'], format: date-time, x-db: users.last_login_at}
         createdAt: {type: string, format: date-time, x-db: users.created_at}
+    MeUpdateRequest:
+      type: object
+      description: 보낸 필드만 변경. name은 null 불가. 정의되지 않은 필드를 보내면 400
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/Name'}
+      example: {name: 김담당}
     EmailCodeRequest:
       type: object
       required: [email, purpose]
@@ -2529,6 +2613,13 @@ components:
         role: {type: string, enum: [PRODUCER, ADMIN], x-db: users.role}
         org: {type: string, minLength: 1, maxLength: 100, description: 소속 기관 (SVR-005), x-db: users.org}
       example: {role: PRODUCER, org: 강서점자도서관}
+    ChangeRoleRequest:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role: {type: string, enum: [PRODUCER, ADMIN], x-db: users.role}
+      example: {role: ADMIN}
     RejectUserRequest:
       type: object
       required: [reason]

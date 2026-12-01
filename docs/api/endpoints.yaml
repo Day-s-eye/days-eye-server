@@ -18,7 +18,8 @@ groups:
   - name: 사용자
     endpoints:
       - { name: getMe, method: GET, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '내 정보·승인 상태 조회', reqs: [SVR-001, APP-009, WEB-001] }
-      - { name: changePassword, method: PUT, path: /users/me/password, auth: LOGIN, clients: [APP], desc: '비밀번호 변경 (모든 기기 로그아웃)', reqs: [SVR-004, APP-009] }
+      - { name: updateMe, method: PATCH, path: /users/me, auth: APPROVED, clients: [APP, WEB], desc: '내 이름 수정', reqs: [SVR-001] }
+      - { name: changePassword, method: PUT, path: /users/me/password, auth: LOGIN, clients: [APP, WEB], desc: '비밀번호 변경 (모든 기기 로그아웃)', reqs: [SVR-004, APP-009] }
       - { name: withdraw, method: DELETE, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)', reqs: [SVR-001] }
 
   - name: 프로젝트
@@ -67,9 +68,10 @@ groups:
 
   - name: 관리자
     endpoints:
-      - { name: listUsersForApproval, method: GET, path: /admin/users, auth: ADMIN, clients: [WEB], desc: '사용자 목록 (승인 대기 필터)', reqs: [SVR-005, WEB-014] }
+      - { name: listUsersForApproval, method: GET, path: /admin/users, auth: ADMIN, clients: [WEB], desc: '사용자 목록 (승인 상태·역할 필터)', reqs: [SVR-005, WEB-014] }
       - { name: approveUser, method: POST, path: '/admin/users/{userId}/approve', auth: ADMIN, clients: [WEB], desc: '가입 승인 (역할·소속 지정, 결과 메일)', reqs: [SVR-005, SVR-017, WEB-014] }
       - { name: rejectUser, method: POST, path: '/admin/users/{userId}/reject', auth: ADMIN, clients: [WEB], desc: '가입 반려 (사유, 결과 메일)', reqs: [SVR-005, SVR-017, WEB-014] }
+      - { name: changeUserRole, method: PUT, path: '/admin/users/{userId}/role', auth: ADMIN, clients: [WEB], desc: '역할 변경 (관리자 지정·해제, 마지막 관리자 보호)', reqs: [SVR-005] }
       - { name: listJobs, method: GET, path: /admin/jobs, auth: ADMIN, clients: [WEB], desc: '작업 목록 (실패 필터, 시도 이력)', reqs: [SVR-020, INF-004, WEB-015] }
       - { name: retryJob, method: POST, path: '/admin/jobs/{jobId}/retry', auth: ADMIN, clients: [WEB], desc: '실패 작업 재처리', reqs: [SVR-020, WEB-015] }
       - { name: getAdminStats, method: GET, path: /admin/stats, auth: ADMIN, clients: [WEB], desc: '전체 현황 (사용자·책·작업 수)', reqs: ['3.3.2', WEB-016] }

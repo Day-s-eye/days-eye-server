@@ -31,7 +31,7 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (필수 항목입니다) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
-| 409 | LAST_ADMIN | 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요 |
+| 409 | LAST_ADMIN | 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요 |
 | 409 | NO_LOCAL_ACCOUNT | 소셜 로그인으로 가입한 계정입니다 |
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 
