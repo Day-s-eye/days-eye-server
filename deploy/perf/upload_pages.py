@@ -104,7 +104,11 @@ def main():
     ap.add_argument("--base-url", default=DEFAULT_BASE, help=f"API 주소 (기본 {DEFAULT_BASE})")
     args = ap.parse_args()
 
-    files = sorted((p for p in Path(args.dir).expanduser().iterdir() if p.suffix.lower() in EXTS), key=natural_key)
+    folder = Path(args.dir).expanduser()
+    if not folder.is_dir():
+        sys.exit(f"❌ 사진 폴더가 없습니다: {folder}\n   실제 사진이 들어 있는 폴더 경로를 --dir에 넣어 주세요 "
+                 "(Finder에서 폴더를 터미널로 끌어다 놓으면 경로가 입력됩니다)")
+    files = sorted((p for p in folder.iterdir() if p.suffix.lower() in EXTS), key=natural_key)
     too_big = [p for p in files if p.stat().st_size > MAX_BYTES]
     files = [p for p in files if p.stat().st_size <= MAX_BYTES]
     for p in too_big:
