@@ -55,7 +55,7 @@ public enum ErrorCode {
     NOT_COMPLETED(HttpStatus.CONFLICT, "최종 승인이 끝나지 않은 도서입니다"),
     ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 승인 또는 반려된 사용자입니다"),
     JOB_NOT_RETRYABLE(HttpStatus.CONFLICT, "다시 처리할 수 없는 작업입니다"),
-    LAST_ADMIN(HttpStatus.CONFLICT, "마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요"),
+    LAST_ADMIN(HttpStatus.CONFLICT, "승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요"),
 
     // 423
     ACCOUNT_LOCKED(HttpStatus.LOCKED, "로그인 시도가 많아 잠시 잠겼습니다"),

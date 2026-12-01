@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 로그인한 사용자 본인: 내 정보, 비밀번호 변경 */
+/** 로그인한 사용자 본인: 내 정보, 이름 수정, 비밀번호 변경 */
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -32,6 +32,14 @@ public class UserService {
     @Transactional(readOnly = true)
     public MeResponse getMe(long userId) {
         User user = userRepository.findById(userId).orElseThrow(() -> new BusinessException(ErrorCode.TOKEN_INVALID));
+        return toMe(user);
+    }
+
+    /** 이름 수정: 앞뒤 공백을 지우고 저장한다. 승인된 사용자만 (승인 게이트가 막음) */
+    @Transactional
+    public MeResponse rename(long userId, String name) {
+        User user = userRepository.findForUpdateById(userId).orElseThrow(() -> new BusinessException(ErrorCode.TOKEN_INVALID));
+        user.rename(name.strip());
         return toMe(user);
     }
 
