@@ -48,16 +48,18 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :id")
     Optional<User> findForUpdateById(@Param("id") long id);
 
-    /** 관리자 사용자 목록: 승인 상태로 거르고 (탈퇴한 사람 제외), pattern이 있으면 이름·이메일·소속에서 부분 일치 */
+    /** 관리자 사용자 목록: 승인 상태(와 역할)로 거르고 (탈퇴한 사람 제외), pattern이 있으면 이름·이메일·소속에서 부분 일치 */
     @Query("""
             select u from User u
             where u.approvalStatus = :status and u.withdrawnAt is null
+              and (:role is null or u.role = :role)
               and (:pattern is null
                    or u.name like :pattern escape '!'
                    or u.email like :pattern escape '!'
                    or u.org like :pattern escape '!')
             """)
-    Page<User> searchForAdmin(@Param("status") ApprovalStatus status, @Param("pattern") String pattern, Pageable pageable);
+    Page<User> searchForAdmin(@Param("status") ApprovalStatus status, @Param("role") UserRole role, @Param("pattern") String pattern,
+                             Pageable pageable);
 
     /**
      * 승인: 아직 승인 대기일 때만 바꾼다. 바뀐 행 수가 1이면 이 요청이 처리한 것

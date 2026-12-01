@@ -10,7 +10,8 @@
 | findLoginId | POST | /api/v1/auth/find-id | NONE | APP | 아이디 찾기 (메일로 안내) | 인증 | SVR-003, APP-003 | Yes | No | No |  |
 | resetPassword | POST | /api/v1/auth/reset-password | NONE | APP | 비밀번호 재설정 | 인증 | SVR-003, APP-003 | Yes | No | No |  |
 | getMe | GET | /api/v1/users/me | LOGIN | APP, WEB | 내 정보·승인 상태 조회 | 사용자 | SVR-001, APP-009, WEB-001 | Yes | No | No |  |
-| changePassword | PUT | /api/v1/users/me/password | LOGIN | APP | 비밀번호 변경 (모든 기기 로그아웃) | 사용자 | SVR-004, APP-009 | Yes | No | No |  |
+| updateMe | PATCH | /api/v1/users/me | APPROVED | APP, WEB | 내 이름 수정 | 사용자 | SVR-001 | Yes | No | No |  |
+| changePassword | PUT | /api/v1/users/me/password | LOGIN | APP, WEB | 비밀번호 변경 (모든 기기 로그아웃) | 사용자 | SVR-004, APP-009 | Yes | No | No |  |
 | withdraw | DELETE | /api/v1/users/me | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) | 사용자 | SVR-001 | Yes | No | No |  |
 | listProjects | GET | /api/v1/projects | PRODUCER, ADMIN | APP, WEB | 목록 (검색·정렬·책 수) | 프로젝트 | SVR-006, APP-004, WEB-003 | Yes | No | No |  |
 | createProject | POST | /api/v1/projects | PRODUCER | APP, WEB | 생성 (책 없이 시작) | 프로젝트 | SVR-006, APP-004, WEB-007 | Yes | No | No |  |
@@ -38,9 +39,10 @@
 | returnToReview | POST | /api/v1/books/{bookId}/return | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) | 제작 | WEB-013 | Yes | No | No |  |
 | exportBook | GET | /api/v1/books/{bookId}/export | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 | 제작 | SVR-016, WEB-006 | Yes | No | No |  |
 | healthCheck | GET | /api/v1/health | NONE | APP, WEB | 서버 상태 확인 (배포·모니터링용) | 공통 | INF-001, INF-004 | Yes | No | No |  |
-| listUsersForApproval | GET | /api/v1/admin/users | ADMIN | WEB | 사용자 목록 (승인 대기 필터) | 관리자 | SVR-005, WEB-014 | Yes | No | No |  |
+| listUsersForApproval | GET | /api/v1/admin/users | ADMIN | WEB | 사용자 목록 (승인 상태·역할 필터) | 관리자 | SVR-005, WEB-014 | Yes | No | No |  |
 | approveUser | POST | /api/v1/admin/users/{userId}/approve | ADMIN | WEB | 가입 승인 (역할·소속 지정, 결과 메일) | 관리자 | SVR-005, SVR-017, WEB-014 | Yes | No | No |  |
 | rejectUser | POST | /api/v1/admin/users/{userId}/reject | ADMIN | WEB | 가입 반려 (사유, 결과 메일) | 관리자 | SVR-005, SVR-017, WEB-014 | Yes | No | No |  |
+| changeUserRole | PUT | /api/v1/admin/users/{userId}/role | ADMIN | WEB | 역할 변경 (관리자 지정·해제, 마지막 관리자 보호) | 관리자 | SVR-005 | Yes | No | No |  |
 | listJobs | GET | /api/v1/admin/jobs | ADMIN | WEB | 작업 목록 (실패 필터, 시도 이력) | 관리자 | SVR-020, INF-004, WEB-015 | Yes | No | No |  |
 | retryJob | POST | /api/v1/admin/jobs/{jobId}/retry | ADMIN | WEB | 실패 작업 재처리 | 관리자 | SVR-020, WEB-015 | Yes | No | No |  |
 | getAdminStats | GET | /api/v1/admin/stats | ADMIN | WEB | 전체 현황 (사용자·책·작업 수) | 관리자 | 3.3.2, WEB-016 | Yes | No | No |  |

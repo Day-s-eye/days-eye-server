@@ -9,6 +9,7 @@ import com.dayseye.server.auth.repository.SocialAccountRepository;
 import com.dayseye.server.auth.repository.UserLoginId;
 import com.dayseye.server.auth.repository.UserProvider;
 import com.dayseye.server.auth.service.RefreshTokenService;
+import com.dayseye.server.book.repository.BookRepository;
 import com.dayseye.server.common.error.BusinessException;
 import com.dayseye.server.common.error.ErrorCode;
 import com.dayseye.server.common.util.LikePattern;
@@ -17,6 +18,7 @@ import com.dayseye.server.notification.domain.NotificationType;
 import com.dayseye.server.notification.service.NotificationService;
 import com.dayseye.server.user.domain.ApprovalStatus;
 import com.dayseye.server.user.domain.User;
+import com.dayseye.server.user.domain.UserRole;
 import com.dayseye.server.user.dto.UserRef;
 import com.dayseye.server.user.repository.UserRepository;
 import java.time.Clock;
@@ -34,7 +36,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 가입 승인 (6단계 관리자 API 중 3개를 4단계로 앞당김): 사용자 목록, 승인, 반려.
+ * 가입 승인 (6단계 관리자 API 중 3개를 4단계로 앞당김): 사용자 목록, 승인, 반려. 역할 변경은 2026-12-01 추가.
  * 승인·반려는 "아직 승인 대기일 때만" 바꾸는 조건부 UPDATE라, 관리자 여럿이 동시에 눌러도 하나만 반영되고 결과 메일도 한 번만 나간다.
  */
 @Service
@@ -45,14 +47,15 @@ public class AdminUserService {
     private final LocalCredentialRepository credentialRepository;
     private final SocialAccountRepository socialAccountRepository;
     private final RefreshTokenService refreshTokenService;
+    private final BookRepository bookRepository;
     private final NotificationService notificationService;
     private final Clock clock;
 
     /** 기본은 승인 대기만, 가입 순(오래된 것부터) */
     @Transactional(readOnly = true)
-    public AdminUserPage list(ApprovalStatus status, String q, int page, int size) {
+    public AdminUserPage list(ApprovalStatus status, UserRole role, String q, int page, int size) {
         Sort sort = Sort.by(Sort.Direction.ASC, "createdAt").and(Sort.by(Sort.Direction.ASC, "id"));
-        Page<User> result = userRepository.searchForAdmin(status, LikePattern.contains(q), PageRequest.of(page, size, sort));
+        Page<User> result = userRepository.searchForAdmin(status, role, LikePattern.contains(q), PageRequest.of(page, size, sort));
         return new AdminUserPage(toAdminUsers(result.getContent()), page, size, result.getTotalElements());
     }
 
@@ -74,6 +77,32 @@ public class AdminUserService {
         User user = processed(userId, updated);
         refreshTokenService.revokeAll(userId);
         notificationService.send(NotificationType.APPROVAL_RESULT, user.getId(), null, AdminMails.rejected(user));
+        return toAdminUsers(List.of(user)).getFirst();
+    }
+
+    /**
+     * 역할 변경: 승인된 사용자만. 같은 역할이면 그대로 200.
+     * 승인된 관리자 행을 먼저 id 순으로 모두 잠근 뒤 대상 행을 잠근다 (회원 탈퇴와 같은 순서). 동시에 여러 명을 내려도 한 명은 남는다.
+     * - 관리자 → 제작 담당자: 남는 승인된 관리자가 없으면 409 LAST_ADMIN (본인을 내리는 것도 같음)
+     * - 제작 담당자 → 관리자: 그 사람의 프로젝트에 완료되지 않은 책이 있으면 409 INVALID_STATE (주인만 하는 작업이 멈추므로)
+     */
+    @Transactional
+    public AdminUser changeRole(long userId, UserRole role) {
+        List<User> admins = userRepository.lockApprovedAdmins();
+        User user = userRepository.findForUpdateById(userId).filter(u -> !u.isWithdrawn())
+                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        if (user.getApprovalStatus() != ApprovalStatus.APPROVED) {
+            throw BusinessException.withField(ErrorCode.INVALID_STATE, "userId", "승인된 사용자만 역할을 바꿀 수 있습니다");
+        }
+        if (user.getRole() != role) {
+            if (role == UserRole.PRODUCER && admins.stream().allMatch(admin -> admin.getId() == userId)) {
+                throw new BusinessException(ErrorCode.LAST_ADMIN);
+            }
+            if (role == UserRole.ADMIN && bookRepository.existsUnfinishedOfOwner(userId)) {
+                throw BusinessException.withField(ErrorCode.INVALID_STATE, "role", "완료되지 않은 책이 있는 사용자는 관리자로 바꿀 수 없습니다");
+            }
+            user.changeRole(role);
+        }
         return toAdminUsers(List.of(user)).getFirst();
     }
 

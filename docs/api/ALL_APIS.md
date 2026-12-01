@@ -1,4 +1,4 @@
-# Days eye API 명세 v0.1.0 (전체 44개)
+# Days eye API 명세 v0.1.0 (전체 46개)
 
 - 형식: OpenAPI 3.1.0 / 기본 경로: `/api/v1`
 - openapi.yaml에서 자동 생성된 문서. 직접 고치지 말고 명세를 고친 뒤 다시 생성할 것
@@ -71,7 +71,7 @@
 | 409 | NOT_COMPLETED | 최종 승인이 끝나지 않은 도서입니다 |
 | 409 | ALREADY_PROCESSED | 이미 승인 또는 반려된 사용자입니다 |
 | 409 | JOB_NOT_RETRYABLE | 다시 처리할 수 없는 작업입니다 |
-| 409 | LAST_ADMIN | 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요 |
+| 409 | LAST_ADMIN | 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요 |
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 | 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 | 500 | INTERNAL_ERROR | 일시적인 오류가 발생했습니다 |
@@ -93,12 +93,13 @@
 | findLoginId | POST | `/api/v1/auth/find-id` | NONE | APP | 아이디 찾기 (메일로 안내) |
 | resetPassword | POST | `/api/v1/auth/reset-password` | NONE | APP | 비밀번호 재설정 |
 
-### 사용자 (3개)
+### 사용자 (4개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | getMe | GET | `/api/v1/users/me` | LOGIN | APP, WEB | 내 정보·승인 상태 조회 |
-| changePassword | PUT | `/api/v1/users/me/password` | LOGIN | APP | 비밀번호 변경 (모든 기기 로그아웃) |
+| updateMe | PATCH | `/api/v1/users/me` | APPROVED | APP, WEB | 내 이름 수정 |
+| changePassword | PUT | `/api/v1/users/me/password` | LOGIN | APP, WEB | 비밀번호 변경 (모든 기기 로그아웃) |
 | withdraw | DELETE | `/api/v1/users/me` | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) |
 
 ### 프로젝트 (5개)
@@ -157,13 +158,14 @@
 | --- | --- | --- | --- | --- | --- |
 | healthCheck | GET | `/api/v1/health` | NONE | APP, WEB | 서버 상태 확인 (배포·모니터링용) |
 
-### 관리자 (6개)
+### 관리자 (7개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| listUsersForApproval | GET | `/api/v1/admin/users` | ADMIN | WEB | 사용자 목록 (승인 대기 필터) |
+| listUsersForApproval | GET | `/api/v1/admin/users` | ADMIN | WEB | 사용자 목록 (승인 상태·역할 필터) |
 | approveUser | POST | `/api/v1/admin/users/{userId}/approve` | ADMIN | WEB | 가입 승인 (역할·소속 지정, 결과 메일) |
 | rejectUser | POST | `/api/v1/admin/users/{userId}/reject` | ADMIN | WEB | 가입 반려 (사유, 결과 메일) |
+| changeUserRole | PUT | `/api/v1/admin/users/{userId}/role` | ADMIN | WEB | 역할 변경 (관리자 지정·해제, 마지막 관리자 보호) |
 | listJobs | GET | `/api/v1/admin/jobs` | ADMIN | WEB | 작업 목록 (실패 필터, 시도 이력) |
 | retryJob | POST | `/api/v1/admin/jobs/{jobId}/retry` | ADMIN | WEB | 실패 작업 재처리 |
 | getAdminStats | GET | `/api/v1/admin/stats` | ADMIN | WEB | 전체 현황 (사용자·책·작업 수) |
@@ -748,6 +750,62 @@ None
 
 ---
 
+#### updateMe
+
+`PATCH /api/v1/users/me`
+
+내 이름 수정
+
+- **Auth**: APPROVED
+- **Client**: APP, WEB
+- **Requirements**: SVR-001
+
+##### URL Params
+None
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "name": string,  // optional, max 50
+}
+```
+
+##### Success Response
+**200** 수정한 내 정보
+```json
+{
+  "id": number,
+  "name": string,
+  "email": string,
+  "org": string | null,
+  "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
+  "role": "PRODUCER" | "ADMIN" | null,
+  "loginId": string | null,
+  "socialProviders": ("GOOGLE" | "APPLE")[],
+  "lastLoginAt": string(datetime) | null,
+  "createdAt": string(datetime),
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+
+##### Memo
+- 승인된 사용자만 (미승인은 403 NOT_APPROVED). 바꿀 수 있는 것은 이름뿐이다.
+- 앞뒤 공백은 지우고 저장한다. 비우거나 null이면 400.
+- 이메일·소속·역할은 바꾸지 않는다 (이메일 변경은 인증 절차가 필요해 보류, 소속·역할은 관리자가 정함).
+- 정의되지 않은 필드를 보내면 무시하지 않고 400 INVALID_INPUT으로 거부한다.
+- 웹 설정 화면용으로 팀 합의로 추가함 (2026-12-01).
+
+---
+
 #### changePassword
 
 `PUT /api/v1/users/me/password`
@@ -755,7 +813,7 @@ None
 비밀번호 변경 (모든 기기 로그아웃)
 
 - **Auth**: LOGIN
-- **Client**: APP
+- **Client**: APP, WEB
 - **Requirements**: SVR-004, APP-009
 
 ##### URL Params
@@ -827,7 +885,7 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (필수 항목입니다) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
-| 409 | LAST_ADMIN | 마지막 관리자는 탈퇴할 수 없습니다. 다른 관리자를 먼저 승인해 주세요 |
+| 409 | LAST_ADMIN | 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요 |
 | 409 | NO_LOCAL_ACCOUNT | 소셜 로그인으로 가입한 계정입니다 |
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 
@@ -2790,7 +2848,7 @@ None
 
 `GET /api/v1/admin/users`
 
-사용자 목록 (승인 대기 필터)
+사용자 목록 (승인 상태·역할 필터)
 
 - **Auth**: ADMIN
 - **Client**: WEB
@@ -2801,6 +2859,7 @@ None
 
 ##### Query Strings
 - `approvalStatus`: "PENDING" | "APPROVED" | "REJECTED" (default PENDING)
+- `role`: "PRODUCER" | "ADMIN"
 - `q`: string
 - `page`: number (default 0)
 - `size`: number (default 20)
@@ -2827,7 +2886,8 @@ None
 | 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
 
 ##### Memo
-- 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터).
+- 관리자만. 기본은 승인 대기(PENDING)만, 가입 순(오래된 것부터). 탈퇴한 사용자는 나오지 않는다.
+- 관리자 명단은 approvalStatus=APPROVED&role=ADMIN.
 - 웹에 관리자 화면이 없으면 1차로는 Swagger(/api/swagger-ui.html, 운영에서도 CloudFront /api/*로 접근)에서 직접 호출 (요구사항명세서 미결 사항).
 
 ##### Types
@@ -2964,6 +3024,68 @@ None
 - 관리자만. 승인 대기 사용자만 (이미 처리됐으면 409). 동시에 처리해도 하나만 반영된다.
 - 반려 사유, 처리자·시각 기록, 그 사용자의 리프레시 토큰 전부 폐기 후 결과 메일 발송.
 - 반려된 사용자는 로그인할 수 없고, 이미 받은 액세스 토큰으로도 모든 인증 API가 403 ACCOUNT_REJECTED.
+
+---
+
+#### changeUserRole
+
+`PUT /api/v1/admin/users/{userId}/role`
+
+역할 변경 (관리자 지정·해제, 마지막 관리자 보호)
+
+- **Auth**: ADMIN
+- **Client**: WEB
+- **Requirements**: SVR-005
+
+##### URL Params
+- `userId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "role": "PRODUCER" | "ADMIN",
+}
+```
+
+##### Success Response
+**200** 변경 완료 (또는 이미 그 역할)
+```json
+{
+  "id": number,
+  "name": string,
+  "email": string,
+  "org": string | null,
+  "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
+  "role": "PRODUCER" | "ADMIN" | null,
+  "loginId": string | null,
+  "socialProviders": ("GOOGLE" | "APPLE")[],
+  "processedBy": { "id": number, "name": string } | null,
+  "processedAt": string(datetime) | null,
+  "rejectReason": string | null,
+  "createdAt": string(datetime),
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (승인된 사용자만 역할을 바꿀 수 있습니다 / 완료되지 않은 책이 있는 사용자는 관리자로 바꿀 수 없습니다) |
+| 409 | LAST_ADMIN | 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요 |
+
+##### Memo
+- 관리자만. 승인된(APPROVED) 사용자만 바꿀 수 있다. 승인 대기·반려된 사용자는 409 INVALID_STATE (역할은 가입 승인 때 정한다).
+- 없거나 탈퇴한 사용자는 404 USER_NOT_FOUND. 지금과 같은 역할을 보내면 바꾸지 않고 200.
+- 관리자를 제작 담당자로 내릴 때, 승인된 관리자가 그 사람 한 명뿐이면 409 LAST_ADMIN (본인을 내리는 것도 같음). 동시에 여러 명을 내려도 한 명은 남는다.
+- 제작 담당자를 관리자로 올릴 때, 그 사람의 프로젝트에 완료되지 않은 책이 있으면 409 INVALID_STATE. 촬영·검수·승인은 주인(제작 담당자)만 할 수 있어 진행 중인 책이 멈추기 때문. 책을 마치거나 지운 뒤에 바꾼다.
+- 역할은 요청마다 DB에서 읽으므로 바꾼 사람의 다음 요청부터 바로 적용된다 (다시 로그인할 필요 없음). 메일은 보내지 않는다.
+- 웹 관리자 설정 화면(관리자 계정 추가·권한 해제)용으로 팀 합의로 추가함 (2026-12-01).
 
 ---
 
