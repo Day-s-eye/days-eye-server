@@ -215,6 +215,7 @@ com.dayseye.server
 - CloudFront Origin 사용자 지정 헤더 검증 필터: 헤더 값이 환경변수와 다르면 403 (local에서는 비활성, `/api/v1/health`는 제외)
 - 서비스별 로그는 docker json-file 드라이버 + 회전 설정(compose에 logging 옵션), 상태 확인은 서버 cron이 `/health`를 1분마다 호출해 3회 연속 실패 시 메일
 - `docker-compose.prod.yml`: RDS·S3·SMTP 값은 환경변수(EC2의 `.env`에서 읽음, 필요한 이름은 `.env.example`), 컨테이너 `restart: always`
+- AI 워커 (2026-12-01): EC2에서 AI 저장소를 받아 직접 빌드(`./deploy/worker.sh`, 레지스트리·Access Key 없음). 워커는 서버 `.env` 전체가 아니라 DB·S3 값만 이름으로 받고, AI 키(`GCV_API_KEY`, `LLM_API_KEY`)는 `worker.env`(권한 600, git·이미지 제외)에만. 가이드 15절
 
 ## 하지 말 것
 
