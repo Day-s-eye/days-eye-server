@@ -42,6 +42,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+worker.env
 *.pem
 *.key
 # Apple 로그인 키

@@ -2,8 +2,9 @@
 # - 값은 같은 폴더의 .env (권한 600, git 제외). 필요한 이름은 .env.example
 # - DB는 RDS, 파일은 S3 (EC2 IAM Role). 그래서 이 파일에는 MySQL·로컬 S3가 없다
 # - 로그: docker json-file 드라이버, 파일 크기 기준 회전 (서비스당 20MB × 10개)
-# - 워커 3개는 AI 저장소 이미지가 준비되면 --profile workers를 붙여 함께 띄운다
-#   (WORKER_TYPE 등 실행 방식은 워커 저장소에 맞춰 고친다)
+# - 워커 3개는 --profile workers로만 뜬다. 이미지 빌드·시작은 ./deploy/worker.sh (AI 저장소를 받아 빌드)
+#   워커는 서버 .env 전체가 아니라 DB·S3 값만 이름으로 골라 받고, AI 키는 worker.env(권한 600, git 제외)에서만 읽는다
+#   → 서버(api)에는 AI 키가, 워커에는 JWT·메일·관리자 비밀값이 들어가지 않는다
 name: days-eye
 
 x-logging: &logging
@@ -11,6 +12,26 @@ x-logging: &logging
   options:
     max-size: "20m"
     max-file: "10"
+
+# 워커가 받는 DB·S3 값: 서버 .env에서 이름으로 골라 넘긴다 (compose가 같은 폴더의 .env를 읽어 채움)
+x-worker-env: &worker-env
+  DB_URL: ${DB_URL:?.env에 DB_URL이 필요합니다}
+  DB_USERNAME: ${DB_USERNAME:?.env에 DB_USERNAME이 필요합니다}
+  DB_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD가 필요합니다}
+  S3_BUCKET: ${S3_BUCKET:?.env에 S3_BUCKET이 필요합니다}
+  S3_REGION: ${S3_REGION:?.env에 S3_REGION이 필요합니다}
+  TZ: UTC
+
+x-worker: &worker
+  image: ${WORKER_IMAGE:-days-eye-worker:latest}
+  profiles: ["workers"]
+  # AI 키(GCV_API_KEY, LLM_API_KEY)와 각주 설정. 없어도 api 배포는 되게 required: false (worker.sh가 먼저 검사)
+  env_file:
+    - path: worker.env
+      required: false
+  restart: always
+  mem_limit: 512m
+  logging: *logging
 
 services:
   api:
@@ -27,37 +48,23 @@ services:
     mem_limit: 768m
     logging: *logging
 
-  # 워커 3개(각 512MB)는 메모리 1GB EC2에 함께 올릴 수 없다. 붙일 때 인스턴스 유형을 다시 정한다
+  # 워커 3개 (AI 저장소 worker/Dockerfile 이미지 하나를 WORKER_TYPE만 바꿔 띄움). 한도 각 512MB.
+  # 실사용은 OCR 약 393MB(각주 켜면 473MB)·교열 56MB·DAISY 56MB (AI 팀 측정, 11/28). 2GB 기계 + 스왑 4GB
   worker-ocr:
-    image: ${WORKER_IMAGE:-days-eye-worker:latest}
-    profiles: ["workers"]
-    env_file: .env
+    <<: *worker
     environment:
+      <<: *worker-env
       WORKER_TYPE: OCR
-      TZ: UTC
-    restart: always
-    mem_limit: 512m
-    logging: *logging
 
   worker-proof:
-    image: ${WORKER_IMAGE:-days-eye-worker:latest}
-    profiles: ["workers"]
-    env_file: .env
+    <<: *worker
     environment:
+      <<: *worker-env
       WORKER_TYPE: PROOFREAD
-      TZ: UTC
-    restart: always
-    mem_limit: 512m
-    logging: *logging
 
   worker-daisy:
-    image: ${WORKER_IMAGE:-days-eye-worker:latest}
-    profiles: ["workers"]
-    env_file: .env
+    <<: *worker
     environment:
+      <<: *worker-env
       # 메타데이터 생성과 HWP 변환
       WORKER_TYPE: DAISY
-      TZ: UTC
-    restart: always
-    mem_limit: 512m
-    logging: *logging
