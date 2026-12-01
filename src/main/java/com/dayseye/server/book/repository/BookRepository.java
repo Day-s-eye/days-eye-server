@@ -36,6 +36,14 @@ public interface BookRepository extends JpaRepository<Book, Long> {
      * 책의 프로젝트 id만 읽는다 (엔티티를 영속성 컨텍스트에 올리지 않음).
      * 잠그기 전에 엔티티를 먼저 읽어 두면 FOR UPDATE로 다시 읽어도 예전 값이 남기 때문
      */
+    /** 이 사용자의 (삭제되지 않은) 프로젝트에 완료되지 않은 책이 있는지. 관리자로 바꾸기 전 확인 */
+    @Query("""
+            select count(b) > 0 from Book b
+            where b.deletedAt is null and b.status <> com.dayseye.server.book.domain.BookStatus.COMPLETED
+              and exists (select p.id from Project p where p.id = b.projectId and p.ownerId = :ownerId and p.deletedAt is null)
+            """)
+    boolean existsUnfinishedOfOwner(@Param("ownerId") long ownerId);
+
     @Query("select b.projectId from Book b where b.id = :id")
     Optional<Long> findProjectIdById(@Param("id") long id);
 

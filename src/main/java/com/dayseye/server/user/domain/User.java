@@ -110,6 +110,16 @@ public class User {
         return "withdrawn-" + userId + "@deleted.invalid";
     }
 
+    /** 이름 수정 (PATCH /users/me). 앞뒤 공백을 지운 값을 받는다 */
+    public void rename(String name) {
+        this.name = name;
+    }
+
+    /** 역할 변경 (PUT /admin/users/{userId}/role). 승인된 사용자만 부른다 */
+    public void changeRole(UserRole role) {
+        this.role = role;
+    }
+
     /** 로그인 성공 시각 (로그인 방식과 관계없이 기록) */
     public void recordLogin(LocalDateTime nowUtc) {
         lastLoginAt = nowUtc;
