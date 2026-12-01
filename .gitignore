@@ -51,6 +51,9 @@ worker.env
 ### Notion 내보내기 (비교용으로 여기에 풀기, 담당자 이름 등이 있어 커밋 금지) ###
 api_notion/
 
+### 성능 측정 결과 (deploy/perf/upload_pages.py) ###
+perf-results/
+
 ### 로컬 도구 상태 ###
 .omc/
 .claude/settings.local.json
