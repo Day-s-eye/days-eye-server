@@ -51,7 +51,7 @@ public class ReviewService {
     private final Clock clock;
 
     /**
-     * 판정: PROOF_DONE(검수 대기)·VERIFIED(판정 변경)일 때만, 그 외는 409 REVIEW_NOT_READY.
+     * 판정: PROOF_DONE(검수 대기)·VERIFIED(판정 변경)·RETAKE_REQUESTED(재촬영 요청 되돌리기)일 때만, 그 외는 409 REVIEW_NOT_READY.
      * O → VERIFIED, X_PHOTO → RETAKE_REQUESTED, X_TEXT → CORRECTION_PENDING. 응답에 갱신된 진행률
      */
     @Transactional

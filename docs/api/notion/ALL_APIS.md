@@ -1,4 +1,4 @@
-# Days eye API 명세 v0.1.0 (전체 52개)
+# Days eye API 명세 v0.1.0 (전체 53개)
 
 - 형식: OpenAPI 3.1.0 / 기본 경로: `/api/v1`
 - openapi.yaml에서 자동 생성된 문서. 직접 고치지 말고 명세를 고친 뒤 다시 생성할 것
@@ -173,13 +173,14 @@
 | --- | --- | --- | --- | --- | --- |
 | healthCheck | GET | `/api/v1/health` | NONE | APP, WEB | 서버 상태 확인 (배포·모니터링용) |
 
-### 관리자 (7개)
+### 관리자 (8개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | listUsersForApproval | GET | `/api/v1/admin/users` | ADMIN | WEB | 사용자 목록 (승인 상태·역할 필터) |
 | approveUser | POST | `/api/v1/admin/users/{userId}/approve` | ADMIN | WEB | 가입 승인 (역할·소속 지정, 결과 메일) |
 | rejectUser | POST | `/api/v1/admin/users/{userId}/reject` | ADMIN | WEB | 가입 반려 (사유, 결과 메일) |
+| revokeUserApproval | POST | `/api/v1/admin/users/{userId}/revoke` | ADMIN | WEB | 승인 해제 (승인 대기로 되돌림, 토큰 폐기) |
 | changeUserRole | PUT | `/api/v1/admin/users/{userId}/role` | ADMIN | WEB | 역할 변경 (관리자 지정·해제, 마지막 관리자 보호) |
 | listJobs | GET | `/api/v1/admin/jobs` | ADMIN | WEB | 작업 목록 (실패 필터, 시도 이력) |
 | retryJob | POST | `/api/v1/admin/jobs/{jobId}/retry` | ADMIN | WEB | 실패 작업 재처리 |
@@ -2301,7 +2302,8 @@ None
 
 ##### Memo
 - 주인만. 책이 CAPTURING일 때만.
-- 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경). 그 외(OCR·교열 진행 중, 재촬영 대기, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+- 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경), RETAKE_REQUESTED(재촬영 대기). 그 외(OCR·교열 진행 중, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+- 재촬영 대기에서 O 또는 X_TEXT를 보내면 재촬영 요청이 풀린다 (잘못 누른 요청 되돌리기, 새 사진 없이 지금 텍스트로 판정. 앱 재촬영 목록에서 빠짐). 2026-12-02 추가.
 - O → VERIFIED, X_PHOTO → RETAKE_REQUESTED (앱 재촬영 목록에 나타남), X_TEXT → CORRECTION_PENDING (SVR-011).
 - 판정자·시각 기록, 응답에 갱신된 진행률 포함.
 
@@ -3448,6 +3450,63 @@ None
 - 관리자만. 승인 대기 사용자만 (이미 처리됐으면 409). 동시에 처리해도 하나만 반영된다.
 - 반려 사유, 처리자·시각 기록, 그 사용자의 리프레시 토큰 전부 폐기 후 결과 메일 발송.
 - 반려된 사용자는 로그인할 수 없고, 이미 받은 액세스 토큰으로도 모든 인증 API가 403 ACCOUNT_REJECTED.
+
+---
+
+#### revokeUserApproval
+
+`POST /api/v1/admin/users/{userId}/revoke`
+
+승인 해제 (승인 대기로 되돌림, 토큰 폐기)
+
+- **Auth**: ADMIN
+- **Client**: WEB
+- **Requirements**: SVR-005
+
+##### URL Params
+- `userId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**200** 해제 완료. approvalStatus=PENDING, role=PRODUCER, processedBy·processedAt은 이번 처리
+```json
+{
+  "id": number,
+  "name": string,
+  "email": string,
+  "org": string | null,
+  "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
+  "role": "PRODUCER" | "ADMIN" | null,
+  "loginId": string | null,
+  "socialProviders": ("GOOGLE" | "APPLE")[],
+  "processedBy": { "id": number, "name": string } | null,
+  "processedAt": string(datetime) | null,
+  "rejectReason": string | null,
+  "createdAt": string(datetime),
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (승인된 사용자만 승인 해제할 수 있습니다 / 관리자는 승인 해제할 수 없습니다. 먼저 제작 담당자로 바꿔 주세요) |
+
+##### Memo
+- 관리자만. 요청 본문 없음. 승인된(APPROVED) 제작 담당자(PRODUCER)만 대상이다.
+- 관리자(본인 포함)는 409 INVALID_STATE. 먼저 역할 변경으로 제작 담당자로 내린 뒤 해제한다 (마지막 관리자 보호는 역할 변경이 맡는다).
+- 승인 대기·반려된 사용자는 409 INVALID_STATE. 없거나 탈퇴한 사용자는 404 USER_NOT_FOUND. 대상 행을 잠그고 처리하므로 동시에 눌러도 하나만 반영되고 나머지는 409.
+- 승인 상태를 PENDING으로 바꾸고 역할(PRODUCER)과 소속은 그대로 둔다. 반려 사유는 null, 처리자·시각은 이번 관리자·시각으로 기록한다. 서버 로그에 처리자와 대상을 남긴다.
+- 그 사용자의 리프레시 토큰을 전부 폐기한다. 승인 상태는 요청마다 DB에서 읽으므로 남은 액세스 토큰으로도 다음 요청부터 403 NOT_APPROVED (승인 대기에서 허용되는 4개 API만 가능).
+- 프로젝트·책·작업은 그대로 둔다 (진행 중인 작업도 계속 돈다). 다시 승인(approveUser)하면 이어서 작업할 수 있다. 메일은 보내지 않는다.
+- 웹 가입 승인 화면의 "승인 해제"용으로 팀 합의로 추가함 (2026-12-02).
 
 ---
 
