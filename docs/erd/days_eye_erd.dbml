@@ -240,7 +240,7 @@ Table books {
 Table pages {
   id bigint [pk, increment]
   book_id bigint [not null, ref: > books.id]
-  seq int [not null, note: '촬영 순번. 재촬영해도 유지']
+  seq int [not null, note: '촬영 순번. 재촬영해도 유지. 사진 이동·삭제 때는 빈칸 없이 다시 매김']
   current_image_id bigint [ref: > page_images.id, note: '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움']
   status page_status [not null, default: 'UPLOADED']
   review_result review_result [note: '최신 판정. 재촬영 시 초기화']

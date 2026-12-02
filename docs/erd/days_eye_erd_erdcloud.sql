@@ -83,7 +83,7 @@ CREATE TABLE `books` (
 CREATE TABLE `pages` (
 	`id`	BIGINT	NOT NULL,
 	`book_id`	BIGINT	NOT NULL,
-	`seq`	INT	NOT NULL	COMMENT '촬영 순번. 재촬영해도 유지',
+	`seq`	INT	NOT NULL	COMMENT '촬영 순번. 재촬영해도 유지. 사진 이동·삭제 때는 빈칸 없이 다시 매김',
 	`current_image_id`	BIGINT	NULL	COMMENT '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'UPLOADED'	COMMENT '[UPLOADED|OCR_DONE|PROOF_DONE|VERIFIED|RETAKE_REQUESTED|CORRECTION_PENDING]',
 	`review_result`	VARCHAR(30)	NULL	COMMENT '[O|X_PHOTO|X_TEXT] 최신 판정. 재촬영 시 초기화',

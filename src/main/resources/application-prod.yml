@@ -35,6 +35,9 @@ app:
     region: ${S3_REGION}
     bucket: ${S3_BUCKET}
     path-style: false
+  catalog:
+    # 국립중앙도서관 Open API 인증키. 예외로 기본값(빈 값)을 둔다: 없어도 서버는 뜨고 도서 검색 API만 503
+    nl-key: ${NL_API_KEY:}
   # Flyway V2가 처음 한 번 넣는 첫 관리자
   admin-seed:
     login-id: ${ADMIN_LOGIN_ID}

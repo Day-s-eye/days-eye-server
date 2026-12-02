@@ -9,6 +9,10 @@ import com.dayseye.server.common.security.AuthUser;
 import com.dayseye.server.project.domain.Project;
 import com.dayseye.server.project.repository.ProjectRepository;
 import com.dayseye.server.user.domain.UserRole;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -45,6 +49,43 @@ public class BookAccess {
         long projectId = bookRepository.findProjectIdById(bookId).orElseThrow(() -> new BusinessException(notFound));
         Project project = projectRepository.findActiveForUpdate(projectId).orElseThrow(() -> new BusinessException(notFound));
         Book book = bookRepository.findActiveForUpdate(bookId).orElseThrow(() -> new BusinessException(notFound));
+        return locked(Map.of(projectId, project), book);
+    }
+
+    /**
+     * 두 책을 함께 바꿀 때 (사진 이동): 두 책의 프로젝트 행을 id 순으로 → 책 행을 id 순으로 잠그고 둘 다 주인인지 확인.
+     * 같은 프로젝트면 한 번만 잠근다. firstNotFound·secondNotFound는 각 책이 없을 때 돌려줄 오류
+     *
+     * @return [first, second] 순서의 잠근 책
+     */
+    public List<LockedBook> lockPairForOwner(AuthUser user, long firstBookId, ErrorCode firstNotFound,
+                                             long secondBookId, ErrorCode secondNotFound) {
+        long firstProjectId = bookRepository.findProjectIdById(firstBookId).orElseThrow(() -> new BusinessException(firstNotFound));
+        long secondProjectId = bookRepository.findProjectIdById(secondBookId).orElseThrow(() -> new BusinessException(secondNotFound));
+        Map<Long, Project> projects = new HashMap<>();
+        for (long projectId : new TreeSet<>(List.of(firstProjectId, secondProjectId))) {
+            ErrorCode notFound = projectId == firstProjectId ? firstNotFound : secondNotFound;
+            projects.put(projectId, projectRepository.findActiveForUpdate(projectId).orElseThrow(() -> new BusinessException(notFound)));
+        }
+        Map<Long, Book> books = new HashMap<>();
+        for (long bookId : new TreeSet<>(List.of(firstBookId, secondBookId))) {
+            ErrorCode notFound = bookId == firstBookId ? firstNotFound : secondNotFound;
+            books.put(bookId, bookRepository.findActiveForUpdate(bookId).orElseThrow(() -> new BusinessException(notFound)));
+        }
+        LockedBook first = locked(projects, books.get(firstBookId));
+        LockedBook second = locked(projects, books.get(secondBookId));
+        if (!first.project().isOwnedBy(user.userId()) || !second.project().isOwnedBy(user.userId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        return List.of(first, second);
+    }
+
+    /** 잠그는 사이 책이 다른 프로젝트로 옮겨졌으면 409 (잠근 프로젝트와 맞지 않음) */
+    private static LockedBook locked(Map<Long, Project> projects, Book book) {
+        Project project = projects.get(book.getProjectId());
+        if (project == null) {
+            throw new BusinessException(ErrorCode.INVALID_STATE);
+        }
         return new LockedBook(project, book);
     }
 

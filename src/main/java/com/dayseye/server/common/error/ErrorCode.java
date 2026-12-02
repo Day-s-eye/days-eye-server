@@ -38,6 +38,7 @@ public enum ErrorCode {
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다"),
     JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "작업을 찾을 수 없습니다"),
     BOOK_FILE_NOT_FOUND(HttpStatus.NOT_FOUND, "완성된 도서 파일이 없습니다"),
+    CATALOG_BOOK_NOT_FOUND(HttpStatus.NOT_FOUND, "도서 정보를 찾을 수 없습니다"),
 
     // 409
     VERSION_CONFLICT(HttpStatus.CONFLICT, "다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요"),
@@ -66,8 +67,15 @@ public enum ErrorCode {
     // 500
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다"),
 
+    // 502
+    CATALOG_API_ERROR(HttpStatus.BAD_GATEWAY, "도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요"),
+
     // 503
-    SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "서버가 준비되지 않았습니다");
+    SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "서버가 준비되지 않았습니다"),
+    CATALOG_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "도서 검색을 사용할 수 없습니다. 직접 입력해 주세요"),
+
+    // 504
+    CATALOG_API_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요");
 
     private final HttpStatus status;
     private final String message;

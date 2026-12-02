@@ -13,6 +13,9 @@ app:
   jwt:
     # 로컬 개발 전용 서명 키 (운영은 .env의 JWT_SECRET)
     secret: local-development-only-jwt-secret-0123456789
+  catalog:
+    # 로컬에서 도서 검색을 쓰려면 셸에 NL_API_KEY를 넣고 실행 (없으면 도서 검색만 503)
+    nl-key: ${NL_API_KEY:}
   storage:
     # docker compose의 RustFS (로컬 S3). 버킷은 rustfs-init이 만든다
     endpoint: http://localhost:9000

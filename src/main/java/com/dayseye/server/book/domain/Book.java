@@ -37,7 +37,7 @@ public class Book {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "project_id", nullable = false, updatable = false)
+    @Column(name = "project_id", nullable = false)
     private Long projectId;
 
     @Column(nullable = false, length = 255)
@@ -150,6 +150,12 @@ public class Book {
             this.status = BookStatus.METADATA_REVIEW;
             touch(nowUtc);
         }
+    }
+
+    /** 다른 프로젝트로 옮김. 진행 상태와 페이지·작업·산출물은 책에 붙어 있어 그대로 */
+    public void moveTo(long projectId, LocalDateTime nowUtc) {
+        this.projectId = projectId;
+        touch(nowUtc);
     }
 
     public void markDeleted(LocalDateTime nowUtc) {
