@@ -47,6 +47,7 @@ healthCheck,GET,/api/v1/health,NONE,"APP, WEB",서버 상태 확인 (배포·모
 listUsersForApproval,GET,/api/v1/admin/users,ADMIN,WEB,사용자 목록 (승인 상태·역할 필터),관리자,"SVR-005, WEB-014",Yes,No,No,
 approveUser,POST,/api/v1/admin/users/{userId}/approve,ADMIN,WEB,"가입 승인 (역할·소속 지정, 결과 메일)",관리자,"SVR-005, SVR-017, WEB-014",Yes,No,No,
 rejectUser,POST,/api/v1/admin/users/{userId}/reject,ADMIN,WEB,"가입 반려 (사유, 결과 메일)",관리자,"SVR-005, SVR-017, WEB-014",Yes,No,No,
+revokeUserApproval,POST,/api/v1/admin/users/{userId}/revoke,ADMIN,WEB,"승인 해제 (승인 대기로 되돌림, 토큰 폐기)",관리자,SVR-005,Yes,No,No,
 changeUserRole,PUT,/api/v1/admin/users/{userId}/role,ADMIN,WEB,"역할 변경 (관리자 지정·해제, 마지막 관리자 보호)",관리자,SVR-005,Yes,No,No,
 listJobs,GET,/api/v1/admin/jobs,ADMIN,WEB,"작업 목록 (실패 필터, 시도 이력)",관리자,"SVR-020, INF-004, WEB-015",Yes,No,No,
 retryJob,POST,/api/v1/admin/jobs/{jobId}/retry,ADMIN,WEB,실패 작업 재처리,관리자,"SVR-020, WEB-015",Yes,No,No,

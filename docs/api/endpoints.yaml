@@ -80,6 +80,7 @@ groups:
       - { name: listUsersForApproval, method: GET, path: /admin/users, auth: ADMIN, clients: [WEB], desc: '사용자 목록 (승인 상태·역할 필터)', reqs: [SVR-005, WEB-014] }
       - { name: approveUser, method: POST, path: '/admin/users/{userId}/approve', auth: ADMIN, clients: [WEB], desc: '가입 승인 (역할·소속 지정, 결과 메일)', reqs: [SVR-005, SVR-017, WEB-014] }
       - { name: rejectUser, method: POST, path: '/admin/users/{userId}/reject', auth: ADMIN, clients: [WEB], desc: '가입 반려 (사유, 결과 메일)', reqs: [SVR-005, SVR-017, WEB-014] }
+      - { name: revokeUserApproval, method: POST, path: '/admin/users/{userId}/revoke', auth: ADMIN, clients: [WEB], desc: '승인 해제 (승인 대기로 되돌림, 토큰 폐기)', reqs: [SVR-005] }
       - { name: changeUserRole, method: PUT, path: '/admin/users/{userId}/role', auth: ADMIN, clients: [WEB], desc: '역할 변경 (관리자 지정·해제, 마지막 관리자 보호)', reqs: [SVR-005] }
       - { name: listJobs, method: GET, path: /admin/jobs, auth: ADMIN, clients: [WEB], desc: '작업 목록 (실패 필터, 시도 이력)', reqs: [SVR-020, INF-004, WEB-015] }
       - { name: retryJob, method: POST, path: '/admin/jobs/{jobId}/retry', auth: ADMIN, clients: [WEB], desc: '실패 작업 재처리', reqs: [SVR-020, WEB-015] }

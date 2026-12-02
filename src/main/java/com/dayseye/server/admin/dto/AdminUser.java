@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 관리자 화면의 사용자 한 명 (가입 승인 목록, 승인·반려 응답).
  *
- * @param processedBy 승인 또는 반려한 관리자 (아직 대기면 null)
+ * @param processedBy 마지막으로 승인·반려·승인 해제한 관리자 (처음 가입해 처리 전이면 null)
  */
 public record AdminUser(
         long id,

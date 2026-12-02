@@ -29,6 +29,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -36,9 +37,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 가입 승인 (6단계 관리자 API 중 3개를 4단계로 앞당김): 사용자 목록, 승인, 반려. 역할 변경은 2026-12-01 추가.
+ * 가입 승인 (6단계 관리자 API 중 3개를 4단계로 앞당김): 사용자 목록, 승인, 반려. 역할 변경은 2026-12-01, 승인 해제는 2026-12-02 추가.
  * 승인·반려는 "아직 승인 대기일 때만" 바꾸는 조건부 UPDATE라, 관리자 여럿이 동시에 눌러도 하나만 반영되고 결과 메일도 한 번만 나간다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AdminUserService {
@@ -103,6 +105,27 @@ public class AdminUserService {
             }
             user.changeRole(role);
         }
+        return toAdminUsers(List.of(user)).getFirst();
+    }
+
+    /**
+     * 승인 해제: 승인된 제작 담당자만 승인 대기로 되돌린다 (관리자는 먼저 역할 변경으로 내린다).
+     * 대상 행을 잠그고 확인하므로 동시에 눌러도 하나만 반영되고 나머지는 409 INVALID_STATE.
+     * 리프레시 토큰을 전부 폐기하고, 남은 액세스 토큰은 승인 게이트가 다음 요청부터 403 NOT_APPROVED로 막는다. 책·작업은 그대로, 메일 없음
+     */
+    @Transactional
+    public AdminUser revoke(long adminId, long userId) {
+        User user = userRepository.findForUpdateById(userId).filter(u -> !u.isWithdrawn())
+                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        if (user.getApprovalStatus() != ApprovalStatus.APPROVED) {
+            throw BusinessException.withField(ErrorCode.INVALID_STATE, "userId", "승인된 사용자만 승인 해제할 수 있습니다");
+        }
+        if (user.getRole() != UserRole.PRODUCER) {
+            throw BusinessException.withField(ErrorCode.INVALID_STATE, "userId", "관리자는 승인 해제할 수 없습니다. 먼저 제작 담당자로 바꿔 주세요");
+        }
+        user.revokeApproval(adminId, UtcTime.now(clock));
+        refreshTokenService.revokeAll(userId);
+        log.info("승인 해제 userId={} 처리자 adminId={}", userId, adminId);
         return toAdminUsers(List.of(user)).getFirst();
     }
 
