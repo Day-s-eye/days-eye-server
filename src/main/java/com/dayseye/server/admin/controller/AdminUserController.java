@@ -68,6 +68,12 @@ public class AdminUserController {
         return adminUserService.reject(admin.userId(), userId, request.reason());
     }
 
+    @Operation(summary = "승인 해제 (승인 대기로 되돌림)")
+    @PostMapping("/{userId}/revoke")
+    public AdminUser revokeUserApproval(@AuthenticationPrincipal AuthUser admin, @PathVariable long userId) {
+        return adminUserService.revoke(admin.userId(), userId);
+    }
+
     @Operation(summary = "역할 변경 (관리자 지정·해제)")
     @PutMapping("/{userId}/role")
     public AdminUser changeUserRole(@PathVariable long userId, @Valid @RequestBody ChangeRoleRequest request) {

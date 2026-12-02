@@ -1186,7 +1186,8 @@ paths:
       summary: O/X 판정
       description: |
         - 주인만. 책이 CAPTURING일 때만.
-        - 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경). 그 외(OCR·교열 진행 중, 재촬영 대기, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+        - 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경), RETAKE_REQUESTED(재촬영 대기). 그 외(OCR·교열 진행 중, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+        - 재촬영 대기에서 O 또는 X_TEXT를 보내면 재촬영 요청이 풀린다 (잘못 누른 요청 되돌리기, 새 사진 없이 지금 텍스트로 판정. 앱 재촬영 목록에서 빠짐). 2026-12-02 추가.
         - O → VERIFIED, X_PHOTO → RETAKE_REQUESTED (앱 재촬영 목록에 나타남), X_TEXT → CORRECTION_PENDING (SVR-011).
         - 판정자·시각 기록, 응답에 갱신된 진행률 포함.
       x-requirements: [SVR-011]
@@ -1660,6 +1661,41 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               example: {code: ALREADY_PROCESSED, message: 이미 승인 또는 반려된 사용자입니다, fields: []}
+  /admin/users/{userId}/revoke:
+    parameters:
+    - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [관리자]
+      operationId: revokeUserApproval
+      summary: 승인 해제 (승인 대기로 되돌림)
+      description: |
+        - 관리자만. 요청 본문 없음. 승인된(APPROVED) 제작 담당자(PRODUCER)만 대상이다.
+        - 관리자(본인 포함)는 409 INVALID_STATE. 먼저 역할 변경으로 제작 담당자로 내린 뒤 해제한다 (마지막 관리자 보호는 역할 변경이 맡는다).
+        - 승인 대기·반려된 사용자는 409 INVALID_STATE. 없거나 탈퇴한 사용자는 404 USER_NOT_FOUND. 대상 행을 잠그고 처리하므로 동시에 눌러도 하나만 반영되고 나머지는 409.
+        - 승인 상태를 PENDING으로 바꾸고 역할(PRODUCER)과 소속은 그대로 둔다. 반려 사유는 null, 처리자·시각은 이번 관리자·시각으로 기록한다. 서버 로그에 처리자와 대상을 남긴다.
+        - 그 사용자의 리프레시 토큰을 전부 폐기한다. 승인 상태는 요청마다 DB에서 읽으므로 남은 액세스 토큰으로도 다음 요청부터 403 NOT_APPROVED (승인 대기에서 허용되는 4개 API만 가능).
+        - 프로젝트·책·작업은 그대로 둔다 (진행 중인 작업도 계속 돈다). 다시 승인(approveUser)하면 이어서 작업할 수 있다. 메일은 보내지 않는다.
+        - 웹 가입 승인 화면의 "승인 해제"용으로 팀 합의로 추가함 (2026-12-02).
+      x-requirements: [SVR-005]
+      responses:
+        '200':
+          description: 해제 완료. approvalStatus=PENDING, role=PRODUCER, processedBy·processedAt은 이번 처리
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUser'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409':
+          description: 승인되지 않은 사용자 또는 관리자
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                notApproved:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: [{field: userId, reason: 승인된 사용자만 승인 해제할 수 있습니다}]}
+                admin:
+                  value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: [{field: userId, reason: 관리자는 승인 해제할 수 없습니다. 먼저 제작 담당자로 바꿔 주세요}]}
   /admin/users/{userId}/role:
     parameters:
     - $ref: '#/components/parameters/UserId'
@@ -2891,7 +2927,7 @@ components:
         text: {type: [string, 'null'], description: heading·paragraph의 글}
         pageNo: {type: [string, 'null'], maxLength: 20, description: page_mark일 때 쪽 번호}
         blank: {type: boolean, description: page_mark일 때 빈 면 여부. 그 외 false}
-        value: {type: [string, 'null'], description: section일 때 구역 이름}
+        value: {type: [string, 'null'], description: 'section일 때 구역 이름, illustration_omitted일 때 생략한 그림 종류(사진·그래프·지도 등, 모르면 null. 완성 파일에 "[그래프 생략]"처럼 들어감)'}
         needsCheck: {type: boolean, description: 규칙이 확신하지 못해 검수자 확인이 필요한 블록 (AI-007~009)}
         editedByHuman: {type: boolean, description: 검수자가 고친 블록. 규칙을 다시 돌려도 덮어쓰지 않음 (6.5). 서버가 기록하며 요청에 보낸 값은 무시}
       required: [id, type, level, text, pageNo, blank, value, needsCheck, editedByHuman]
@@ -2994,8 +3030,9 @@ components:
           type: array
           items: {type: string, enum: [GOOGLE, APPLE], x-db: social_accounts.provider}
         processedBy:
+          description: 마지막으로 승인·반려·승인 해제한 관리자. 처음 가입해 아직 처리 전이면 null (승인 대기인데 값이 있으면 승인 해제된 사용자)
           anyOf: [$ref: '#/components/schemas/UserRef', type: 'null']
-        processedAt: {type: [string, 'null'], format: date-time, x-db: users.processed_at}
+        processedAt: {type: [string, 'null'], format: date-time, description: processedBy가 처리한 시각, x-db: users.processed_at}
         rejectReason: {type: [string, 'null'], maxLength: 255, x-db: users.reject_reason}
         createdAt: {type: string, format: date-time, x-db: users.created_at}
       required: [id, name, email, org, approvalStatus, role, loginId, socialProviders, processedBy, processedAt, rejectReason, createdAt]

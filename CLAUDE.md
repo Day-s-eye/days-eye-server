@@ -6,7 +6,7 @@
 
 | 문서 | 내용 | 용도 |
 | --- | --- | --- |
-| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 46개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
+| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 53개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
 | `docs/api/endpoints.yaml` | API별 권한·사용처(앱/웹)·요구사항 매핑 | Notion 표의 원본 |
 | `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (자동 생성) | 공통 규칙·오류 코드 목록·API별 Memo를 빠르게 볼 때 |
 | `docs/erd/days_eye_erd.dbml` | ERD (16개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
@@ -18,6 +18,7 @@
 | `docs/api/변경_안내_2026-12-01.md` | 설정 화면 API(이름 수정·역할 변경) 안내 (웹 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-02.md` | 사진 잘라내기·이동·삭제, 책 프로젝트 이동, 도서 검색 안내 (앱·웹·AI 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-02_업로드_재전송.md` | 업로드 재전송 식별(clientRef) 안내 (앱 공유용) | 손으로 쓴 공유 문서 |
+| `docs/api/변경_안내_2026-12-02_승인해제_재촬영취소.md` | 승인 해제 API, 재촬영 요청 되돌리기, 삽화 생략 `value` 안내 (웹 공유용) | 손으로 쓴 공유 문서 |
 | `docs/worker/작업_큐_계약.md` | 서버 ↔ AI 워커 작업 큐 규칙 (선점·하트비트·완료·실패 보고 SQL, 결과 형식) | AI 팀에 공유. 작업 큐 코드를 바꾸면 같이 고친다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
@@ -103,7 +104,7 @@ com.dayseye.server
 | UPLOADED | OCR_DONE | 워커 | OCR 성공, 교열 작업 등록 |
 | OCR_DONE | PROOF_DONE | 워커 | 교열 성공 |
 | OCR_DONE | PROOF_DONE | 스케줄러 | 교열 작업 FAILED 확정 시 OCR 결과를 넘기고 proof_skipped=true (메일 없음) |
-| PROOF_DONE, VERIFIED | VERIFIED / RETAKE_REQUESTED / CORRECTION_PENDING | API reviewPage | 판정 O / X_PHOTO / X_TEXT (VERIFIED는 판정 변경) |
+| PROOF_DONE, VERIFIED, RETAKE_REQUESTED | VERIFIED / RETAKE_REQUESTED / CORRECTION_PENDING | API reviewPage | 판정 O / X_PHOTO / X_TEXT (VERIFIED는 판정 변경, RETAKE_REQUESTED는 재촬영 요청 되돌리기) |
 | CORRECTION_PENDING | PROOF_DONE | API correctPageText | HUMAN 텍스트 저장 (PROOF_DONE에서 정정하면 상태 그대로) |
 | 모든 상태 | UPLOADED | API replacePageImage | 재촬영. 진행 중 작업 CANCELED, 판정 초기화, OCR 재등록 |
 
@@ -185,6 +186,13 @@ com.dayseye.server
 - 업로드 재전송 식별 `clientRef` (앱 요청): 업로드·재촬영 multipart에 선택 값 `clientRef`(앱이 만든 UUID 권장, `^[A-Za-z0-9_-]{8,64}$`). `V6`로 `page_images.client_ref` + UNIQUE(uploaded_by, client_ref). 같은 사람이 같은 값으로 다시 보내면 새로 저장하지 않고 200 + 지금 페이지 (순번·단계 검사도 건너뜀, 처음 결과를 그대로). 다른 책·페이지에 쓴 값이면 409 INVALID_STATE(fields clientRef). 페이지 목록·상세·SEQ_DUPLICATE latest에 `clientRef`를 줘서 사진을 다시 안 보내고 확인 가능. 이름이 `…Id`면 명세 규칙(숫자 id)에 걸려 `clientRef`로 함
 - 테스트: 국립중앙도서관은 `FakeNationalLibrary`(JDK HTTP 서버, 테스트 시작마다 `reset()`), 실제 키·네트워크 없이
 
+## 확정된 구현 결정 (2026-12-02, 웹 homework 대응)
+
+- 승인 해제 `POST /admin/users/{userId}/revoke` (웹이 제안한 계약, 사용자 결정): 승인된 제작 담당자만 승인 대기로(역할·소속 유지, 반려 사유 null, 처리자·시각 기록), 리프레시 토큰 폐기, 책·작업 유지, 메일 없음. 대상 행만 잠금. 관리자(본인 포함)·승인 안 된 사람·이미 해제는 409 INVALID_STATE(웹 제안의 403 FORBIDDEN·ALREADY_PROCESSED 대신 역할 변경과 같은 규칙), 없거나 탈퇴 404. 감사 테이블 없이 서버 로그
+- 재촬영 요청 되돌리기: 새 API 없이 reviewPage가 RETAKE_REQUESTED도 받는다 (O·X_TEXT로 풀림, 앱 재촬영 목록에서 빠짐). 재촬영 대기는 검수 대기·확인 완료에서만 오므로 현재 사진의 텍스트가 있다
+- 메타데이터 `illustration_omitted`의 `value`는 생략한 그림 종류 (AI 규칙이 이미 사용, 명세 설명만 추가)
+- 미룬 것: 표지 삭제(선택), 쪽별 구조·최종 확인 상태 저장(새 테이블), 구조 블록 종류·속성 확장(AI의 HWPX 변환과 함께 정함. 글자 크기 같은 시각 서식은 저장하지 않는 쪽을 추천)
+
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 
 - 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
@@ -220,7 +228,7 @@ com.dayseye.server
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
 | 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
 
-지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료). 2026-11-27 여러 권·회원 탈퇴, 2026-12-01 설정 API(이름 수정·역할 변경), 2026-12-02 사진 이동·삭제·책 프로젝트 이동·도서 검색 3개 추가로 52개 중 소셜 로그인 2개 외 50개 구현. 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
+지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료). 2026-11-27 여러 권·회원 탈퇴, 2026-12-01 설정 API(이름 수정·역할 변경), 2026-12-02 사진 이동·삭제·책 프로젝트 이동·도서 검색 3개·승인 해제 추가로 53개 중 소셜 로그인 2개 외 51개 구현. 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
 
 ## 각 단계에서 하는 검증
 
