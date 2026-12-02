@@ -55,6 +55,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,

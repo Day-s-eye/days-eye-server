@@ -1,5 +1,7 @@
 package com.dayseye.server.book.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -17,5 +19,9 @@ public record BookCreateRequest(
         String publisher,
 
         @Pattern(regexp = BookRules.ISBN, message = BookRules.ISBN_REASON)
-        String isbn) {
+        String isbn,
+
+        @Min(value = BookRules.YEAR_MIN, message = BookRules.YEAR_REASON)
+        @Max(value = BookRules.YEAR_MAX, message = BookRules.YEAR_REASON)
+        Integer publishYear) {
 }

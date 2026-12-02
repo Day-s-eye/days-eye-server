@@ -47,6 +47,10 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Query("select b.projectId from Book b where b.id = :id")
     Optional<Long> findProjectIdById(@Param("id") long id);
 
+    /** 책들의 [책 id, 프로젝트 id] (잠그기 전에 어느 프로젝트를 잠글지 정하려고 id만) */
+    @Query("select b.id, b.projectId from Book b where b.id in :ids")
+    List<Object[]> findProjectIdsByIds(@Param("ids") Collection<Long> ids);
+
     /** 프로젝트의 책 (삭제 제외, 추가한 순서) */
     @Query("select b from Book b where b.projectId = :projectId and b.deletedAt is null order by b.id")
     List<Book> findActiveByProjectId(@Param("projectId") long projectId);

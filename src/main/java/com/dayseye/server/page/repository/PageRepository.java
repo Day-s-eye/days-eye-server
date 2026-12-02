@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -40,6 +41,21 @@ public interface PageRepository extends JpaRepository<Page, Long> {
             """)
     List<Page> search(@Param("bookId") long bookId, @Param("statuses") Collection<PageStatus> statuses,
                       @Param("since") LocalDateTime since);
+
+    /** 책의 마지막 순번 (페이지가 없으면 0). 책 행을 잠근 다음에 부른다 */
+    @Query("select coalesce(max(p.seq), 0) from Page p where p.bookId = :bookId")
+    int maxSeq(@Param("bookId") long bookId);
+
+    /**
+     * 사진을 빼낸 뒤 뒤 순번을 하나씩 당긴다 (사진 삭제·이동). 앞 순번부터 바꿔야 (book_id, seq) UNIQUE에 걸리지 않아
+     * ORDER BY를 쓰는 SQL로 직접 바꾼다. 빼낸 페이지는 먼저 flush해서 그 순번을 비워 둔다
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            UPDATE pages SET seq = seq - 1, updated_at = :now
+            WHERE book_id = :bookId AND seq > :seq ORDER BY seq
+            """, nativeQuery = true)
+    int shiftSeqsAfter(@Param("bookId") long bookId, @Param("seq") int seq, @Param("now") LocalDateTime nowUtc);
 
     /** 검수 화면의 앞뒤 이동 */
     Optional<Page> findFirstByBookIdAndSeqLessThanOrderBySeqDesc(long bookId, int seq);

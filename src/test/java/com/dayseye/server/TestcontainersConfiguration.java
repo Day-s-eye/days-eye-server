@@ -1,5 +1,6 @@
 package com.dayseye.server;
 
+import com.dayseye.server.support.FakeNationalLibrary;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -49,6 +50,11 @@ public class TestcontainersConfiguration {
             registry.add("app.mail.retry-backoff", () -> "10ms");
             // 복구 스케줄러가 테스트 도중 끼어들지 않도록 끄고, 테스트에서 recoverOnce()를 직접 부른다
             registry.add("app.jobs.recovery-enabled", () -> "false");
+            // 국립중앙도서관 API는 가짜 서버로 (실제 키·네트워크 없이). 시간 초과 검사가 빨리 끝나게 응답 제한 1초
+            registry.add("app.catalog.nl-key", () -> "test-key");
+            registry.add("app.catalog.seoji-url", () -> FakeNationalLibrary.instance().url("/seoji"));
+            registry.add("app.catalog.search-url", () -> FakeNationalLibrary.instance().url("/search"));
+            registry.add("app.catalog.read-timeout", () -> "1s");
         };
     }
 }

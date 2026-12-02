@@ -3,6 +3,7 @@ package com.dayseye.server.book.controller;
 import com.dayseye.server.book.dto.BookCreateRequest;
 import com.dayseye.server.book.dto.BookDetail;
 import com.dayseye.server.book.dto.BookList;
+import com.dayseye.server.book.dto.BookMoveRequest;
 import com.dayseye.server.book.dto.BookUpdate;
 import com.dayseye.server.book.dto.BookUpdateRequest;
 import com.dayseye.server.book.dto.CoverResponse;
@@ -57,6 +58,15 @@ public class BookController {
     @GetMapping("/projects/{projectId}/books")
     public BookList listBooks(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId) {
         return bookService.list(user, projectId);
+    }
+
+    @Operation(summary = "책을 다른 프로젝트로 옮기기 (여러 권 한 번에)")
+    @PreAuthorize("hasRole('PRODUCER')")
+    @PostMapping("/projects/{projectId}/books/move")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void moveBooks(@AuthenticationPrincipal AuthUser user, @PathVariable long projectId,
+                          @Valid @RequestBody BookMoveRequest request) {
+        bookService.move(user, projectId, request.bookIds());
     }
 
     @Operation(summary = "책 상세")

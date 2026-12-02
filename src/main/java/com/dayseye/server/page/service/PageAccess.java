@@ -8,6 +8,7 @@ import com.dayseye.server.common.security.AuthUser;
 import com.dayseye.server.page.domain.Page;
 import com.dayseye.server.page.repository.PageRepository;
 import com.dayseye.server.project.domain.Project;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -28,8 +29,32 @@ public class PageAccess {
     public LockedPage lockPageForOwner(AuthUser user, long pageId) {
         long bookId = pageRepository.findBookIdById(pageId).orElseThrow(PageAccess::pageNotFound);
         BookAccess.LockedBook locked = bookAccess.lockForOwner(user, bookId, ErrorCode.PAGE_NOT_FOUND);
-        Page page = pageRepository.findByIdForUpdate(pageId).orElseThrow(PageAccess::pageNotFound);
+        Page page = lockPage(pageId, bookId);
         return new LockedPage(locked.project(), locked.book(), page);
+    }
+
+    /**
+     * 사진 이동 전: 페이지가 있는 책과 받을 책을 함께 잠근다 (프로젝트 id 순 → 책 id 순 → 페이지).
+     * 받을 책이 지금 책과 같으면 400, 받을 책이 없으면 404 BOOK_NOT_FOUND
+     */
+    public MovingPage lockForMove(AuthUser user, long pageId, long targetBookId) {
+        long bookId = pageRepository.findBookIdById(pageId).orElseThrow(PageAccess::pageNotFound);
+        if (bookId == targetBookId) {
+            throw BusinessException.withField(ErrorCode.INVALID_INPUT, "targetBookId", "지금 있는 책입니다");
+        }
+        List<BookAccess.LockedBook> locked = bookAccess.lockPairForOwner(user, bookId, ErrorCode.PAGE_NOT_FOUND,
+                targetBookId, ErrorCode.BOOK_NOT_FOUND);
+        Page page = lockPage(pageId, bookId);
+        return new MovingPage(locked.get(0).book(), locked.get(1).book(), page);
+    }
+
+    /** 책을 잠근 다음 페이지 행을 잠근다. 그사이 다른 책으로 옮겨졌으면 409 (잠근 책과 맞지 않음) */
+    private Page lockPage(long pageId, long lockedBookId) {
+        Page page = pageRepository.findByIdForUpdate(pageId).orElseThrow(PageAccess::pageNotFound);
+        if (page.getBookId() != lockedBookId) {
+            throw new BusinessException(ErrorCode.INVALID_STATE);
+        }
+        return page;
     }
 
     /** 보기: 페이지를 찾고 볼 수 있는지 확인 */
@@ -41,6 +66,10 @@ public class PageAccess {
 
     private static BusinessException pageNotFound() {
         return new BusinessException(ErrorCode.PAGE_NOT_FOUND);
+    }
+
+    /** 사진 이동: 잠근 원래 책·받을 책·페이지 */
+    public record MovingPage(Book source, Book target, Page page) {
     }
 
     /** 잠근 프로젝트·책·페이지 */

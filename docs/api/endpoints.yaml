@@ -38,6 +38,7 @@ groups:
       - { name: updateBook, method: PATCH, path: '/books/{bookId}', auth: PRODUCER, clients: [APP, WEB], desc: '도서 정보 수정', reqs: [SVR-006, APP-004, WEB-005] }
       - { name: deleteBook, method: DELETE, path: '/books/{bookId}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '책 삭제 (삭제 표시 방식, 완료 도서는 관리자만)', reqs: [SVR-006, WEB-008] }
       - { name: uploadBookCover, method: PUT, path: '/books/{bookId}/cover', auth: PRODUCER, clients: [WEB], desc: '표지 이미지 업로드', reqs: [WEB-005] }
+      - { name: moveBooks, method: POST, path: '/projects/{projectId}/books/move', auth: PRODUCER, clients: [WEB], desc: '책을 다른 프로젝트로 옮기기 (여러 권 한 번에, 전부 또는 하나도 안 옮김)', reqs: [SVR-006, WEB-003] }
 
   - name: 페이지
     endpoints:
@@ -45,6 +46,8 @@ groups:
       - { name: listPages, method: GET, path: '/books/{bookId}/pages', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)', reqs: [SVR-008, SVR-010, APP-006, WEB-009] }
       - { name: getPage, method: GET, path: '/pages/{pageId}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)', reqs: [SVR-009, APP-007, WEB-009, WEB-010, WEB-011] }
       - { name: replacePageImage, method: PUT, path: '/pages/{pageId}/image', auth: PRODUCER, clients: [APP], desc: '재촬영 (사진 교체 → OCR 재등록)', reqs: [SVR-010, SVR-018, APP-008] }
+      - { name: deletePage, method: DELETE, path: '/pages/{pageId}', auth: PRODUCER, clients: [APP], desc: '사진 삭제 (실제 삭제, 뒤 순번 당김, 촬영 단계만)', reqs: [SVR-010, APP-007] }
+      - { name: movePage, method: POST, path: '/pages/{pageId}/move', auth: PRODUCER, clients: [APP], desc: '사진을 다른 책 맨 뒤로 옮기기 (원래 책 순번 당김, 촬영 단계만)', reqs: [SVR-010, APP-007] }
 
   - name: 검수
     endpoints:
@@ -61,6 +64,12 @@ groups:
       - { name: approveBook, method: POST, path: '/books/{bookId}/final-approve', auth: PRODUCER, clients: [WEB], desc: '최종 승인 → 완료 (주인)', reqs: [SVR-015, WEB-013] }
       - { name: returnToReview, method: POST, path: '/books/{bookId}/return', auth: PRODUCER, clients: [WEB], desc: '최종 확인에서 DAISY 검수로 복귀 (주인)', reqs: [WEB-013] }
       - { name: exportBook, method: GET, path: '/books/{bookId}/export', auth: 'PRODUCER,ADMIN', clients: [WEB], desc: '완성 파일 다운로드 URL + 다운로드 기록', reqs: [SVR-016, WEB-006] }
+
+  - name: 도서 검색
+    endpoints:
+      - { name: searchCatalogBooks, method: GET, path: /catalog/books, auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '도서 정보 검색 (국립중앙도서관 ISBN 서지정보, 제목·ISBN)', reqs: [SVR-006, APP-004, WEB-007] }
+      - { name: getCatalogBook, method: GET, path: '/catalog/books/{isbn}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '도서 정보 상세 (ISBN 한 권, 목차 포함)', reqs: [SVR-006, APP-004, WEB-007] }
+      - { name: searchCatalogAlternatives, method: GET, path: /catalog/alternatives, auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '이미 있는 점자·대체자료 찾기 (중복 제작 경고)', reqs: [SVR-006, APP-004, WEB-007] }
 
   - name: 공통
     endpoints:

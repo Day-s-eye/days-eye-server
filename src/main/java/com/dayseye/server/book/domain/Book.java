@@ -37,7 +37,7 @@ public class Book {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "project_id", nullable = false, updatable = false)
+    @Column(name = "project_id", nullable = false)
     private Long projectId;
 
     @Column(nullable = false, length = 255)
@@ -51,6 +51,10 @@ public class Book {
 
     @Column(length = 20)
     private String isbn;
+
+    /** 출판 연도 (도서 검색 결과로 채우고 사람이 확인·수정) */
+    @Column(name = "publish_year")
+    private Integer publishYear;
 
     @Column(name = "cover_key", length = 512)
     private String coverKey;
@@ -76,13 +80,15 @@ public class Book {
     private LocalDateTime updatedAt;
 
     /** 프로젝트 주인이 추가한다. 촬영 중(CAPTURING)으로 시작 */
-    public static Book create(long projectId, String title, String author, String publisher, String isbn, LocalDateTime nowUtc) {
+    public static Book create(long projectId, String title, String author, String publisher, String isbn, Integer publishYear,
+                              LocalDateTime nowUtc) {
         Book book = new Book();
         book.projectId = projectId;
         book.title = title;
         book.author = author;
         book.publisher = publisher;
         book.isbn = isbn;
+        book.publishYear = publishYear;
         book.status = BookStatus.CAPTURING;
         book.createdAt = nowUtc;
         book.updatedAt = nowUtc;
@@ -110,6 +116,11 @@ public class Book {
 
     public void changeIsbn(String isbn, LocalDateTime nowUtc) {
         this.isbn = isbn;
+        touch(nowUtc);
+    }
+
+    public void changePublishYear(Integer publishYear, LocalDateTime nowUtc) {
+        this.publishYear = publishYear;
         touch(nowUtc);
     }
 
@@ -150,6 +161,12 @@ public class Book {
             this.status = BookStatus.METADATA_REVIEW;
             touch(nowUtc);
         }
+    }
+
+    /** 다른 프로젝트로 옮김. 진행 상태와 페이지·작업·산출물은 책에 붙어 있어 그대로 */
+    public void moveTo(long projectId, LocalDateTime nowUtc) {
+        this.projectId = projectId;
+        touch(nowUtc);
     }
 
     public void markDeleted(LocalDateTime nowUtc) {
