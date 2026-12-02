@@ -20,6 +20,7 @@ None
 {
   "captureMode": "SINGLE" | "DOUBLE",
   "image": file,
+  "clientRef": string,  // optional, max 64
 }
 ```
 
@@ -35,6 +36,7 @@ None
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),
@@ -55,6 +57,8 @@ None
 - 새 사진을 S3에 먼저 저장한 뒤, 한 트랜잭션으로: 이 페이지의 진행 중 작업 CANCELED → 사진 v(n+1) 추가 → 현재 사진 교체 → 상태 UPLOADED, 판정·판정자·쪽번호·교열 건너뜀 초기화 → OCR 작업 등록 (SVR-010).
 - 저장이 실패하면 기존 사진과 결과가 그대로 남는다 (APP-008 취소·업로드 실패 시 기존 이미지 유지).
 - 이전 사진과 그 텍스트는 지우지 않고 이력으로 남는다. 재촬영 요청(RETAKE_REQUESTED)은 이 단계에서 해제된다.
+- 앱의 사진 잘라내기도 이 API로 보낸다 (자른 사진이 새 버전).
+- clientRef (선택): 같은 사람이 같은 ID로 다시 보내면 새 버전을 만들지 않고 200 + 지금 페이지를 돌려준다 (이때는 단계 검사도 하지 않음). 같은 ID가 다른 페이지의 사진이면 409 INVALID_STATE (fields: clientRef).
 
 ## Types
 ```

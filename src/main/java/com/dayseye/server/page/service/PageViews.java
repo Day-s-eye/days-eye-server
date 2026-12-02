@@ -51,7 +51,8 @@ public class PageViews {
 
     public PageSummary summary(Page page, PageImage image, PageJob processing) {
         return new PageSummary(page.getId(), page.getSeq(), page.getStatus(), page.getReviewResult(), page.getDetectedPageNo(),
-                page.isProofSkipped(), image.getVersion(), image.getCaptureMode(), storage.presignGet(image.getThumbKey()).url(),
+                page.isProofSkipped(), image.getVersion(), image.getCaptureMode(), image.getClientRef(),
+                storage.presignGet(image.getThumbKey()).url(),
                 processing, UtcTime.toSeoul(page.getUpdatedAt()));
     }
 
@@ -96,7 +97,7 @@ public class PageViews {
 
         PageImageInfo imageInfo = new PageImageInfo(image.getVersion(), storage.presignGet(image.getImageKey()).url(),
                 storage.presignGet(image.getThumbKey()).url(), image.getCaptureMode(), users.get(image.getUploadedBy()),
-                UtcTime.toSeoul(image.getCreatedAt()));
+                UtcTime.toSeoul(image.getCreatedAt()), image.getClientRef());
         Long prev = pageRepository.findFirstByBookIdAndSeqLessThanOrderBySeqDesc(page.getBookId(), page.getSeq())
                 .map(Page::getId).orElse(null);
         Long next = pageRepository.findFirstByBookIdAndSeqGreaterThanOrderBySeqAsc(page.getBookId(), page.getSeq())

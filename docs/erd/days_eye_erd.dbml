@@ -266,11 +266,13 @@ Table page_images {
   image_key varchar(512) [not null]
   thumb_key varchar(512) [not null]
   capture_mode capture_mode [not null, note: '1쪽 사진인지, 2쪽 사진을 앱이 잘라 보낸 것인지']
+  client_ref varchar(64) [note: '앱이 사진마다 만든 고유 ID (V6, 선택). 응답을 못 받고 다시 보낼 때 중복 저장 방지']
   uploaded_by bigint [not null, ref: > users.id]
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
     (page_id, version) [unique]
+    (uploaded_by, client_ref) [unique, note: '같은 사람의 같은 ID는 한 번만 (NULL은 여러 개 가능)']
   }
   Note: '''
   페이지를 찍은 사진. 재촬영해도 이전 행은 남김

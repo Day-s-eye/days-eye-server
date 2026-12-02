@@ -982,6 +982,10 @@ paths:
         - S3 저장이나 DB 저장이 실패하면 페이지와 작업을 만들지 않는다 (재시도 가능).
         - 같은 순번이 이미 있으면 409 SEQ_DUPLICATE + 이미 있는 페이지 정보. 앱은 재전송한 사진이 이미 저장된 것인지 이 정보로 판단한다 (업로드 재시도 시 중복 방지).
         - 2쪽 촬영(DOUBLE)은 앱이 잘라서 순번을 이어 두 번 보낸다 (페이지 2개).
+        - 응답을 못 받았을 때를 위한 clientRef (선택, 2026-12-02): 앱이 사진마다 고유 ID(UUID 권장)를 만들어 보내면 사진과 함께 저장한다.
+          같은 사람이 같은 ID로 다시 보내면 새로 저장하지 않고 200 + 저장된 페이지(지금 상태)를 돌려준다 (이때는 순번·단계 검사도 하지 않음).
+          사진을 다시 보내지 않고 확인하려면 페이지 목록에서 clientRef로 찾는다 (없으면 저장되지 않은 것).
+          같은 ID가 다른 책의 사진이면 409 INVALID_STATE (fields: clientRef).
       x-requirements: [SVR-007, SVR-018]
       requestBody:
         required: true
@@ -989,6 +993,11 @@ paths:
           multipart/form-data:
             schema: {$ref: '#/components/schemas/PageUploadForm'}
       responses:
+        '200':
+          description: 같은 clientRef로 이미 저장된 사진 (다시 저장하지 않음)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageSummary'}
         '201':
           description: 업로드 완료 (OCR 대기)
           content:
@@ -1008,7 +1017,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/BookNotFound'}
         '409':
-          description: 같은 순번 존재 또는 촬영 단계가 아님
+          description: 같은 순번 존재, 촬영 단계가 아님, 또는 clientRef가 다른 책의 사진
           content:
             application/json:
               schema:
@@ -1021,7 +1030,7 @@ paths:
                     code: SEQ_DUPLICATE
                     message: 이미 등록된 순번입니다. 사진을 바꾸려면 재촬영을 이용해 주세요
                     fields: [{field: seq, reason: 중복}]
-                    latest: {pageId: 35, seq: 15, imageVersion: 1, uploadedAt: '2026-10-06T14:20:00+09:00'}
+                    latest: {pageId: 35, seq: 15, imageVersion: 1, uploadedAt: '2026-10-06T14:20:00+09:00', clientRef: 3f2b8c1e-5a7d-4e9b-9c11-2d4f6a8b0e13}
                 state:
                   value: {code: INVALID_STATE, message: 현재 진행 단계에서는 할 수 없는 작업입니다, fields: []}
     get:
@@ -1109,6 +1118,8 @@ paths:
         - 새 사진을 S3에 먼저 저장한 뒤, 한 트랜잭션으로: 이 페이지의 진행 중 작업 CANCELED → 사진 v(n+1) 추가 → 현재 사진 교체 → 상태 UPLOADED, 판정·판정자·쪽번호·교열 건너뜀 초기화 → OCR 작업 등록 (SVR-010).
         - 저장이 실패하면 기존 사진과 결과가 그대로 남는다 (APP-008 취소·업로드 실패 시 기존 이미지 유지).
         - 이전 사진과 그 텍스트는 지우지 않고 이력으로 남는다. 재촬영 요청(RETAKE_REQUESTED)은 이 단계에서 해제된다.
+        - 앱의 사진 잘라내기도 이 API로 보낸다 (자른 사진이 새 버전).
+        - clientRef (선택): 같은 사람이 같은 ID로 다시 보내면 새 버전을 만들지 않고 200 + 지금 페이지를 돌려준다 (이때는 단계 검사도 하지 않음). 같은 ID가 다른 페이지의 사진이면 409 INVALID_STATE (fields: clientRef).
       x-requirements: [SVR-010, SVR-018]
       requestBody:
         required: true
@@ -2667,11 +2678,12 @@ components:
         proofSkipped: {type: boolean, description: 교열이 반복 실패해 OCR 결과를 그대로 넘겼는지 (AI-005), x-db: pages.proof_skipped}
         imageVersion: {type: integer, format: int32, description: 현재 사진 버전 (재촬영마다 +1), x-db: page_images.version}
         captureMode: {type: string, enum: [SINGLE, DOUBLE], x-db: page_images.capture_mode}
+        clientRef: {type: [string, 'null'], maxLength: 64, description: 현재 사진을 올릴 때 앱이 보낸 ID (안 보냈으면 null), x-db: page_images.client_ref}
         thumbUrl: {type: string, format: uri, description: 썸네일 presigned URL (5분 유효)}
         processing:
           anyOf: [$ref: '#/components/schemas/PageJob', type: 'null']
         updatedAt: {type: string, format: date-time, x-db: pages.updated_at}
-      required: [id, seq, status, reviewResult, detectedPageNo, proofSkipped, imageVersion, captureMode, thumbUrl, processing, updatedAt]
+      required: [id, seq, status, reviewResult, detectedPageNo, proofSkipped, imageVersion, captureMode, clientRef, thumbUrl, processing, updatedAt]
     PageList:
       type: object
       description: 책 한 권의 페이지 목록. 페이징 없이 순번 순으로 전부 반환
@@ -2705,12 +2717,14 @@ components:
         seq: {type: integer, format: int32, minimum: 1, description: 촬영 순번. 책 안에서 중복 불가}
         captureMode: {type: string, enum: [SINGLE, DOUBLE], description: 'DOUBLE이면 앱이 2쪽 사진을 잘라 순번을 이어서 두 번 보냄', x-db: page_images.capture_mode}
         image: {type: string, format: binary, description: 'jpg 또는 png, 10MB 이하'}
+        clientRef: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$', maxLength: 64, description: '앱이 사진마다 만든 고유 참조값 (UUID 권장, 선택). 같은 ID로 다시 보내면 새로 저장하지 않고 저장된 결과를 돌려줌', x-db: page_images.client_ref}
     PageImageForm:
       type: object
       required: [captureMode, image]
       properties:
         captureMode: {type: string, enum: [SINGLE, DOUBLE], x-db: page_images.capture_mode}
         image: {type: string, format: binary, description: 'jpg 또는 png, 10MB 이하'}
+        clientRef: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$', maxLength: 64, description: '앱이 사진마다 만든 고유 참조값 (UUID 권장, 선택). 같은 ID로 다시 보내면 새로 저장하지 않고 저장된 결과를 돌려줌', x-db: page_images.client_ref}
     SeqConflictResponse:
       description: 409 SEQ_DUPLICATE 전용. 이미 등록된 페이지 정보를 latest에 담아, 앱이 재전송한 사진이 이미 저장됐는지 판단할 수 있게 함
       allOf:
@@ -2720,12 +2734,13 @@ components:
         properties:
           latest:
             type: object
-            required: [pageId, seq, imageVersion, uploadedAt]
+            required: [pageId, seq, imageVersion, uploadedAt, clientRef]
             properties:
               pageId: {type: integer, format: int64, x-db: pages.id}
               seq: {type: integer, format: int32, x-db: pages.seq}
               imageVersion: {type: integer, format: int32, x-db: page_images.version}
               uploadedAt: {type: string, format: date-time, x-db: page_images.created_at}
+              clientRef: {type: [string, 'null'], maxLength: 64, description: 현재 사진을 올릴 때 앱이 보낸 ID (안 보냈으면 null), x-db: page_images.client_ref}
 
     TextVersion:
       type: object
@@ -2749,7 +2764,8 @@ components:
         captureMode: {type: string, enum: [SINGLE, DOUBLE], x-db: page_images.capture_mode}
         uploadedBy: {$ref: '#/components/schemas/UserRef'}
         uploadedAt: {type: string, format: date-time, x-db: page_images.created_at}
-      required: [version, url, thumbUrl, captureMode, uploadedBy, uploadedAt]
+        clientRef: {type: [string, 'null'], maxLength: 64, description: 현재 사진을 올릴 때 앱이 보낸 ID (안 보냈으면 null), x-db: page_images.client_ref}
+      required: [version, url, thumbUrl, captureMode, uploadedBy, uploadedAt, clientRef]
     PageDetail:
       type: object
       properties:

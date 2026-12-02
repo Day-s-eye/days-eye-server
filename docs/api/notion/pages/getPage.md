@@ -70,6 +70,7 @@ PageImage {
   "captureMode": "SINGLE" | "DOUBLE",
   "uploadedBy": { "id": number, "name": string },
   "uploadedAt": string(datetime),
+  "clientRef": string | null,
 }
 
 TextVersion {
