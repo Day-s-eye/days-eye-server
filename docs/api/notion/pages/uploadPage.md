@@ -21,10 +21,28 @@ None
   "seq": number,  // capture order
   "captureMode": "SINGLE" | "DOUBLE",
   "image": file,
+  "clientRef": string,  // optional, max 64
 }
 ```
 
 ## Success Response
+**200** 같은 clientRef로 이미 저장된 사진 (다시 저장하지 않음)
+```json
+{
+  "id": number,
+  "seq": number,  // capture order
+  "status": PageStatus,
+  "reviewResult": "O" | "X_PHOTO" | "X_TEXT" | null,
+  "detectedPageNo": string | null,  // printed page number
+  "proofSkipped": boolean,
+  "imageVersion": number,
+  "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
+  "thumbUrl": string(url),  // presigned, 5 min
+  "processing": PageJob | null,  // job in progress or last failed
+  "updatedAt": string(datetime),
+}
+```
 **201** 업로드 완료 (OCR 대기)
 ```json
 {
@@ -36,6 +54,7 @@ None
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),
@@ -59,6 +78,10 @@ None
 - S3 저장이나 DB 저장이 실패하면 페이지와 작업을 만들지 않는다 (재시도 가능).
 - 같은 순번이 이미 있으면 409 SEQ_DUPLICATE + 이미 있는 페이지 정보. 앱은 재전송한 사진이 이미 저장된 것인지 이 정보로 판단한다 (업로드 재시도 시 중복 방지).
 - 2쪽 촬영(DOUBLE)은 앱이 잘라서 순번을 이어 두 번 보낸다 (페이지 2개).
+- 응답을 못 받았을 때를 위한 clientRef (선택, 2026-12-02): 앱이 사진마다 고유 ID(UUID 권장)를 만들어 보내면 사진과 함께 저장한다.
+- 같은 사람이 같은 ID로 다시 보내면 새로 저장하지 않고 200 + 저장된 페이지(지금 상태)를 돌려준다 (이때는 순번·단계 검사도 하지 않음).
+- 사진을 다시 보내지 않고 확인하려면 페이지 목록에서 clientRef로 찾는다 (없으면 저장되지 않은 것).
+- 같은 ID가 다른 책의 사진이면 409 INVALID_STATE (fields: clientRef).
 
 ## Types
 ```

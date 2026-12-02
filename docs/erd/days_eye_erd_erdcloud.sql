@@ -103,6 +103,7 @@ CREATE TABLE `page_images` (
 	`image_key`	VARCHAR(512)	NOT NULL,
 	`thumb_key`	VARCHAR(512)	NOT NULL,
 	`capture_mode`	VARCHAR(30)	NOT NULL	COMMENT '[SINGLE|DOUBLE] 1쪽 사진인지, 2쪽 사진을 앱이 잘라 보낸 것인지',
+	`client_ref`	VARCHAR(64)	NULL	COMMENT '앱이 사진마다 만든 고유 ID (V6, 선택). 응답을 못 받고 다시 보낼 때 중복 저장 방지',
 	`uploaded_by`	BIGINT	NOT NULL,
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
@@ -222,6 +223,7 @@ ALTER TABLE `social_accounts` ADD CONSTRAINT `UQ_social_accounts_1` UNIQUE (`pro
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `UQ_refresh_tokens_1` UNIQUE (`token_hash`);
 ALTER TABLE `pages` ADD CONSTRAINT `UQ_pages_1` UNIQUE (`book_id`, `seq`);
 ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_1` UNIQUE (`page_id`, `version`);
+ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_2` UNIQUE (`uploaded_by`, `client_ref`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `jobs` ADD CONSTRAINT `UQ_jobs_1` UNIQUE (`active_key`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `UQ_job_attempts_1` UNIQUE (`job_id`, `attempt_no`);

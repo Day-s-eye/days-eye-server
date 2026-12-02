@@ -518,6 +518,12 @@
     "DOUBLE"
    ]
   },
+  "client_ref": {
+   "type": "varchar(64)",
+   "notNull": false,
+   "maxLength": 64,
+   "enum": null
+  },
   "uploaded_by": {
    "type": "bigint",
    "notNull": true,
