@@ -71,6 +71,7 @@ CREATE TABLE `books` (
 	`author`	VARCHAR(255)	NULL,
 	`publisher`	VARCHAR(255)	NULL,
 	`isbn`	VARCHAR(20)	NULL,
+	`publish_year`	INT	NULL	COMMENT '출판 연도 (V5). 도서 검색 결과로 채우고 사람이 확인·수정. API에서 1000~2100만 받음',
 	`cover_key`	VARCHAR(512)	NULL	COMMENT '표지 이미지 S3 키 (WEB-005)',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'CAPTURING'	COMMENT '[CAPTURING|METADATA_RUNNING|METADATA_REVIEW|CONVERTING|FINAL_REVIEW|COMPLETED]',
 	`final_approved_by`	BIGINT	NULL,

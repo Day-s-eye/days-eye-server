@@ -2354,6 +2354,7 @@ components:
           title: 어린 왕자
           author: 앙투안 드 생텍쥐페리
           publisher: 열린책들
+          publishYear: 2015
           coverUrl:
           status: CAPTURING
           progress: {totalPages: 120, verifiedPages: 45, percent: 37}
@@ -2376,13 +2377,14 @@ components:
 
     BookSummary:
       type: object
-      required: [id, projectId, title, author, publisher, coverUrl, status, progress, createdAt, updatedAt]
+      required: [id, projectId, title, author, publisher, publishYear, coverUrl, status, progress, createdAt, updatedAt]
       properties:
         id: {type: integer, format: int64, x-db: books.id}
         projectId: {type: integer, format: int64, x-db: books.project_id}
         title: {type: string, maxLength: 255, x-db: books.title}
         author: {type: [string, 'null'], maxLength: 255, x-db: books.author}
         publisher: {type: [string, 'null'], maxLength: 255, x-db: books.publisher}
+        publishYear: {type: [integer, 'null'], format: int32, minimum: 1000, maximum: 2100, description: '출판 연도. 도서 검색(searchCatalogBooks)의 publishYear로 채우고 사람이 확인·수정', x-db: books.publish_year}
         coverUrl: {type: [string, 'null'], format: uri, description: 표지 presigned URL (5분 유효). 표지가 없으면 null}
         status: {$ref: '#/components/schemas/BookStatus'}
         progress: {$ref: '#/components/schemas/Progress'}
@@ -2450,6 +2452,7 @@ components:
         title: 어린 왕자
         author: 앙투안 드 생텍쥐페리
         publisher: 열린책들
+        publishYear: 2015
         isbn: '9788932917245'
         coverUrl:
         status: CAPTURING
@@ -2472,7 +2475,8 @@ components:
         author: {type: string, maxLength: 255, x-db: books.author}
         publisher: {type: string, maxLength: 255, x-db: books.publisher}
         isbn: {type: string, pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 20, description: 'ISBN-10 또는 13, 하이픈 없이', x-db: books.isbn}
-      example: {title: 어린 왕자, author: 앙투안 드 생텍쥐페리, publisher: 열린책들, isbn: '9788932917245'}
+        publishYear: {type: integer, format: int32, minimum: 1000, maximum: 2100, description: 출판 연도 (도서 검색 결과의 publishYear를 그대로 넣을 수 있음), x-db: books.publish_year}
+      example: {title: 어린 왕자, author: 앙투안 드 생텍쥐페리, publisher: 열린책들, isbn: '9788932917245', publishYear: 2015}
     BookUpdateRequest:
       type: object
       description: 보낸 필드만 변경. title은 null 불가. 정의되지 않은 필드(status 등)를 보내면 400
@@ -2482,7 +2486,8 @@ components:
         author: {type: [string, 'null'], maxLength: 255, x-db: books.author}
         publisher: {type: [string, 'null'], maxLength: 255, x-db: books.publisher}
         isbn: {type: [string, 'null'], pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 20, x-db: books.isbn}
-      example: {author: 생텍쥐페리, isbn: null}
+        publishYear: {type: [integer, 'null'], format: int32, minimum: 1000, maximum: 2100, x-db: books.publish_year}
+      example: {author: 생텍쥐페리, isbn: null, publishYear: 2015}
       additionalProperties: false
     BookMoveRequest:
       type: object

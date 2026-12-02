@@ -81,7 +81,7 @@ public class BookService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
         Book book = bookRepository.save(Book.create(project.getId(), request.title(), request.author(),
-                request.publisher(), request.isbn(), UtcTime.now(clock)));
+                request.publisher(), request.isbn(), request.publishYear(), UtcTime.now(clock)));
         log.info("책 추가 projectId={} bookId={}", project.getId(), book.getId());
         return detail(book, project);
     }
@@ -121,6 +121,9 @@ public class BookService {
         }
         if (update.isbn() != null) {
             book.changeIsbn(update.isbn().value(), now);
+        }
+        if (update.publishYear() != null) {
+            book.changePublishYear(update.publishYear().value(), now);
         }
         return detail(book, locked.project());
     }
@@ -222,7 +225,7 @@ public class BookService {
         Map<Long, Map<PageStatus, Integer>> counts = pageCountRepository.countByStatus(books.stream().map(Book::getId).toList());
         return books.stream()
                 .map(b -> new BookSummary(b.getId(), b.getProjectId(), b.getTitle(), b.getAuthor(), b.getPublisher(),
-                        coverUrl(b), b.getStatus(), PageCounts.of(counts.get(b.getId())).progress(),
+                        b.getPublishYear(), coverUrl(b), b.getStatus(), PageCounts.of(counts.get(b.getId())).progress(),
                         UtcTime.toSeoul(b.getCreatedAt()), UtcTime.toSeoul(b.getUpdatedAt())))
                 .toList();
     }
@@ -246,7 +249,7 @@ public class BookService {
         Map<Long, UserRef> users = userRepository.findAllById(userIds).stream()
                 .collect(Collectors.toMap(User::getId, u -> new UserRef(u.getId(), u.getName()), (x, y) -> x));
         return new BookDetail(b.getId(), project.getId(), project.getName(), b.getTitle(), b.getAuthor(), b.getPublisher(),
-                b.getIsbn(), coverUrl(b), b.getStatus(), counts.progress(), users.get(project.getOwnerId()), counts, currentJob,
+                b.getPublishYear(), b.getIsbn(), coverUrl(b), b.getStatus(), counts.progress(), users.get(project.getOwnerId()), counts, currentJob,
                 productionQueryRepository.findLatestMetadataVersion(b.getId()).orElse(null), bookFile,
                 b.getFinalApprovedBy() == null ? null : users.get(b.getFinalApprovedBy()),
                 UtcTime.toSeoul(b.getFinalApprovedAt()), UtcTime.toSeoul(b.getCreatedAt()), UtcTime.toSeoul(b.getUpdatedAt()));

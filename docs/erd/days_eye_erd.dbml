@@ -219,6 +219,7 @@ Table books {
   author varchar(255)
   publisher varchar(255)
   isbn varchar(20)
+  publish_year int [note: '출판 연도 (V5). 도서 검색 결과로 채우고 사람이 확인·수정. API에서 1000~2100만 받음']
   cover_key varchar(512) [note: '표지 이미지 S3 키 (WEB-005)']
   status book_status [not null, default: 'CAPTURING']
   final_approved_by bigint [ref: > users.id]

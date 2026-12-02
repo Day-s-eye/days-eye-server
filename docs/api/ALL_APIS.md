@@ -1038,6 +1038,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1116,6 +1117,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1198,6 +1200,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1287,6 +1290,7 @@ None
   "author": string,  // optional, max 255
   "publisher": string,  // optional, max 255
   "isbn": string,  // optional, max 20
+  "publishYear": number,  // optional, 1000-2100
 }
 ```
 
@@ -1299,6 +1303,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1410,6 +1415,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1462,6 +1468,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1552,6 +1559,7 @@ None
   "author": string | null,  // optional, max 255
   "publisher": string | null,  // optional, max 255
   "isbn": string | null,  // optional, max 20
+  "publishYear": number | null,  // optional, 1000-2100
 }
 ```
 
@@ -1564,6 +1572,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -2766,6 +2775,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -2862,6 +2872,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,

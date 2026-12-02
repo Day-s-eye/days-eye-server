@@ -180,6 +180,7 @@ com.dayseye.server
 - 책·페이지가 다른 곳으로 옮겨질 수 있으므로 `BookAccess.lock`·`PageAccess`는 잠근 뒤 소속이 바뀌었으면 409 INVALID_STATE
 - 워커 계약 변경: 완료 보고 때 페이지 행이 없으면(삭제) 버리고, 책 id는 잠근 `pages.book_id`에서 읽는다 (`docs/worker/작업_큐_계약.md` 맨 위). AI 팀에 공유
 - 도서 검색 `/catalog/books`, `/catalog/books/{isbn}`, `/catalog/alternatives` (승인된 사용자, `docs/api/도서_검색_설계.md`). 국립중앙도서관 키 하나로 ISBN 서지정보·자료검색 둘 다 동작 확인. 키 `NL_API_KEY`는 예외로 비어 있어도 서버가 뜨고 도서 검색만 503 CATALOG_NOT_CONFIGURED. 외부 오류 502, 시간 초과(5초) 504. 표지·상세 주소는 https로, 검색 강조 태그·"저자 :" 제거. ISBN 상세는 서버 메모리 24시간 캐시. LLM 검색(`ai-search`)은 BAZE 키를 받은 뒤
+- 출판 연도는 저장한다 (사용자 결정): `V5__books_publish_year.sql`로 `books.publish_year INT NULL`. 책 추가·수정 요청과 책 목록·상세 응답에 `publishYear`(1000~2100, PATCH는 null로 지움). 앱·웹은 도서 검색 결과의 `publishYear`를 폼에 채우고 사람이 확인해 저장
 - 테스트: 국립중앙도서관은 `FakeNationalLibrary`(JDK HTTP 서버, 테스트 시작마다 `reset()`), 실제 키·네트워크 없이
 
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
