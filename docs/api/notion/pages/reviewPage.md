@@ -57,6 +57,7 @@ PageSummary {
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),

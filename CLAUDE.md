@@ -17,6 +17,7 @@
 | `docs/api/변경_안내_2026-11-27.md` | 여러 권·회원 탈퇴·역할 변경 안내 (앱·웹·워커 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-01.md` | 설정 화면 API(이름 수정·역할 변경) 안내 (웹 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-02.md` | 사진 잘라내기·이동·삭제, 책 프로젝트 이동, 도서 검색 안내 (앱·웹·AI 공유용) | 손으로 쓴 공유 문서 |
+| `docs/api/변경_안내_2026-12-02_업로드_재전송.md` | 업로드 재전송 식별(clientRef) 안내 (앱 공유용) | 손으로 쓴 공유 문서 |
 | `docs/worker/작업_큐_계약.md` | 서버 ↔ AI 워커 작업 큐 규칙 (선점·하트비트·완료·실패 보고 SQL, 결과 형식) | AI 팀에 공유. 작업 큐 코드를 바꾸면 같이 고친다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
@@ -181,6 +182,7 @@ com.dayseye.server
 - 워커 계약 변경: 완료 보고 때 페이지 행이 없으면(삭제) 버리고, 책 id는 잠근 `pages.book_id`에서 읽는다 (`docs/worker/작업_큐_계약.md` 맨 위). AI 팀에 공유
 - 도서 검색 `/catalog/books`, `/catalog/books/{isbn}`, `/catalog/alternatives` (승인된 사용자, `docs/api/도서_검색_설계.md`). 국립중앙도서관 키 하나로 ISBN 서지정보·자료검색 둘 다 동작 확인. 키 `NL_API_KEY`는 예외로 비어 있어도 서버가 뜨고 도서 검색만 503 CATALOG_NOT_CONFIGURED. 외부 오류 502, 시간 초과(5초) 504. 표지·상세 주소는 https로, 검색 강조 태그·"저자 :" 제거. ISBN 상세는 서버 메모리 24시간 캐시. LLM 검색(`ai-search`)은 BAZE 키를 받은 뒤
 - 출판 연도는 저장한다 (사용자 결정): `V5__books_publish_year.sql`로 `books.publish_year INT NULL`. 책 추가·수정 요청과 책 목록·상세 응답에 `publishYear`(1000~2100, PATCH는 null로 지움). 앱·웹은 도서 검색 결과의 `publishYear`를 폼에 채우고 사람이 확인해 저장
+- 업로드 재전송 식별 `clientRef` (앱 요청): 업로드·재촬영 multipart에 선택 값 `clientRef`(앱이 만든 UUID 권장, `^[A-Za-z0-9_-]{8,64}$`). `V6`로 `page_images.client_ref` + UNIQUE(uploaded_by, client_ref). 같은 사람이 같은 값으로 다시 보내면 새로 저장하지 않고 200 + 지금 페이지 (순번·단계 검사도 건너뜀, 처음 결과를 그대로). 다른 책·페이지에 쓴 값이면 409 INVALID_STATE(fields clientRef). 페이지 목록·상세·SEQ_DUPLICATE latest에 `clientRef`를 줘서 사진을 다시 안 보내고 확인 가능. 이름이 `…Id`면 명세 규칙(숫자 id)에 걸려 `clientRef`로 함
 - 테스트: 국립중앙도서관은 `FakeNationalLibrary`(JDK HTTP 서버, 테스트 시작마다 `reset()`), 실제 키·네트워크 없이
 
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)

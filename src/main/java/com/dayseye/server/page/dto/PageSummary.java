@@ -15,6 +15,7 @@ public record PageSummary(
         boolean proofSkipped,
         int imageVersion,
         CaptureMode captureMode,
+        String clientRef,
         String thumbUrl,
         PageJob processing,
         OffsetDateTime updatedAt) {

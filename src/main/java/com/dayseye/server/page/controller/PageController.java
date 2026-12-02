@@ -11,15 +11,20 @@ import com.dayseye.server.page.dto.PageSummary;
 import com.dayseye.server.page.service.PageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import java.time.OffsetDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -42,20 +47,30 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class PageController {
 
+    private static final String CLIENT_REF = "앱이 사진마다 만든 고유 참조값 (UUID 권장, 선택). 같은 값으로 다시 보내면 저장된 결과를 돌려줌";
+    private static final String CLIENT_REF_PATTERN = "^[A-Za-z0-9_-]{8,64}$";
+    private static final String CLIENT_REF_REASON = "영문·숫자·-·_ 8~64자";
+
     private final PageService pageService;
 
     @Operation(summary = "사진 업로드 (페이지 생성)")
     @PreAuthorize("hasRole('PRODUCER')")
+    @ApiResponse(responseCode = "201", description = "업로드 완료 (OCR 대기)",
+            content = @Content(schema = @Schema(implementation = PageSummary.class)))
+    @ApiResponse(responseCode = "200", description = "같은 clientRef로 이미 저장된 사진 (다시 저장하지 않음)",
+            content = @Content(schema = @Schema(implementation = PageSummary.class)))
     @PostMapping(value = "/books/{bookId}/pages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @ResponseStatus(HttpStatus.CREATED)
-    public PageSummary uploadPage(
+    public ResponseEntity<PageSummary> uploadPage(
             @AuthenticationPrincipal AuthUser user,
             @PathVariable long bookId,
             @Parameter(description = "촬영 순번. 프로젝트 안에서 중복 불가")
             @RequestParam @Min(value = 1, message = "1 이상이어야 합니다") int seq,
             @Parameter(description = "DOUBLE이면 앱이 2쪽 사진을 잘라 순번을 이어서 두 번 보냄") @RequestParam CaptureMode captureMode,
+            @Parameter(description = CLIENT_REF) @RequestParam(required = false)
+            @Pattern(regexp = CLIENT_REF_PATTERN, message = CLIENT_REF_REASON) String clientRef,
             @Parameter(description = "jpg 또는 png, 10MB 이하") @RequestPart("image") MultipartFile image) {
-        return pageService.upload(user, bookId, seq, captureMode, ImageFile.from(image));
+        PageService.UploadResult result = pageService.upload(user, bookId, seq, captureMode, clientRef, ImageFile.from(image));
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.page());
     }
 
     @Operation(summary = "페이지 목록 (사진첩·검수 탐색·재촬영 목록)")
@@ -85,8 +100,10 @@ public class PageController {
             @AuthenticationPrincipal AuthUser user,
             @PathVariable long pageId,
             @RequestParam CaptureMode captureMode,
+            @Parameter(description = CLIENT_REF) @RequestParam(required = false)
+            @Pattern(regexp = CLIENT_REF_PATTERN, message = CLIENT_REF_REASON) String clientRef,
             @Parameter(description = "jpg 또는 png, 10MB 이하") @RequestPart("image") MultipartFile image) {
-        return pageService.replaceImage(user, pageId, captureMode, ImageFile.from(image));
+        return pageService.replaceImage(user, pageId, captureMode, clientRef, ImageFile.from(image));
     }
 
     @Operation(summary = "사진 삭제 (페이지 삭제)")
