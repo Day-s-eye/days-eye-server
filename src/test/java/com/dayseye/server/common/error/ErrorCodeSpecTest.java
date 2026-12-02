@@ -27,6 +27,6 @@ class ErrorCodeSpecTest {
         Map<String, String> fromCode = Arrays.stream(ErrorCode.values()).collect(Collectors.toMap(
                 Enum::name, c -> c.status().value() + " " + c.message()));
 
-        assertThat(fromCode).hasSize(44).isEqualTo(fromSpec);
+        assertThat(fromCode).hasSize(48).isEqualTo(fromSpec);
     }
 }

@@ -6,11 +6,13 @@ import com.dayseye.server.page.domain.CaptureMode;
 import com.dayseye.server.page.domain.PageStatus;
 import com.dayseye.server.page.dto.PageDetail;
 import com.dayseye.server.page.dto.PageList;
+import com.dayseye.server.page.dto.PageMoveRequest;
 import com.dayseye.server.page.dto.PageSummary;
 import com.dayseye.server.page.service.PageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -20,10 +22,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -31,7 +35,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 페이지 API (사진 업로드, 목록, 상세, 재촬영). 역할은 @PreAuthorize, 주인 확인은 서비스 */
+/** 페이지 API (사진 업로드, 목록, 상세, 재촬영, 사진 삭제·이동). 역할은 @PreAuthorize, 주인 확인은 서비스 */
 @Tag(name = "페이지")
 @RestController
 @RequestMapping("/api/v1")
@@ -83,5 +87,21 @@ public class PageController {
             @RequestParam CaptureMode captureMode,
             @Parameter(description = "jpg 또는 png, 10MB 이하") @RequestPart("image") MultipartFile image) {
         return pageService.replaceImage(user, pageId, captureMode, ImageFile.from(image));
+    }
+
+    @Operation(summary = "사진 삭제 (페이지 삭제)")
+    @PreAuthorize("hasRole('PRODUCER')")
+    @DeleteMapping("/pages/{pageId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deletePage(@AuthenticationPrincipal AuthUser user, @PathVariable long pageId) {
+        pageService.delete(user, pageId);
+    }
+
+    @Operation(summary = "사진을 다른 책으로 옮기기")
+    @PreAuthorize("hasRole('PRODUCER')")
+    @PostMapping("/pages/{pageId}/move")
+    public PageSummary movePage(@AuthenticationPrincipal AuthUser user, @PathVariable long pageId,
+                                @Valid @RequestBody PageMoveRequest request) {
+        return pageService.move(user, pageId, request.targetBookId());
     }
 }

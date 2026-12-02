@@ -14,6 +14,7 @@ public record BookSummary(
         String title,
         String author,
         String publisher,
+        Integer publishYear,
         String coverUrl,
         BookStatus status,
         Progress progress,

@@ -11,5 +11,6 @@ public record BookUpdateRequest(
         @Schema(minLength = 1, maxLength = 255) String title,
         @Schema(maxLength = 255, nullable = true) String author,
         @Schema(maxLength = 255, nullable = true) String publisher,
-        @Schema(maxLength = 20, nullable = true, pattern = BookRules.ISBN) String isbn) {
+        @Schema(maxLength = 20, nullable = true, pattern = BookRules.ISBN) String isbn,
+        @Schema(minimum = "1000", maximum = "2100", nullable = true) Integer publishYear) {
 }

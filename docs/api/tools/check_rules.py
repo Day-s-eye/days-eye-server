@@ -53,7 +53,7 @@ gsec = spec.get('security', [])
 if [s['url'] for s in spec.get('servers', [])] != ['/api/v1']: bad(1, f'servers = {spec.get("servers")}')
 # 2. 경로 규칙
 for m, p, op, _ in ops:
-    if not re.match(r'^/(auth|users|projects|books|pages|admin|health)(/|$)', p): bad(2, f'{m} {p}: 영역 접두어 아님')
+    if not re.match(r'^/(auth|users|projects|books|pages|catalog|admin|health)(/|$)', p): bad(2, f'{m} {p}: 영역 접두어 아님')
     for seg in p.strip('/').split('/'):
         if seg.startswith('{'):
             if not re.fullmatch(r'\{[a-z][A-Za-z]*\}', seg): bad(2, f'{m} {p}: 경로 변수 {seg}')

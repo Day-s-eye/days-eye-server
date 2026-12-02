@@ -7,7 +7,7 @@ info:
 
     ## 공통 규칙
     1. 기본 경로: /api/v1 (웹 호스팅 방식이 정해지면 servers 한 줄만 바꿔 /v1로 변경 가능)
-    2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /books, /pages, /admin), 경로 조각은 kebab-case.
+    2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /books, /pages, /catalog, /admin), 경로 조각은 kebab-case.
        목록·생성은 상위 자원 아래(/projects/{projectId}/books, /books/{bookId}/pages), 하나를 다룰 때는 짧게(/books/{bookId}, /pages/{pageId}).
        상태를 바꾸는 단계 동작은 POST + 동작 이름(/books/{bookId}/build)으로 표현
     3. 인증: Authorization: Bearer {액세스 토큰} (30분). 리프레시 토큰(14일)은 요청 본문으로 주고받고, 재발급마다 새로 발급
@@ -40,11 +40,12 @@ tags:
 - name: 프로젝트
   description: 여러 권을 묶는 프로젝트의 목록·생성·상세·이름 수정·삭제 (SVR-006)
 - name: 책
-  description: 프로젝트 안의 책 추가·목록·상세·도서 정보 수정·삭제·표지 (SVR-006)
-- {name: 페이지, description: '사진 업로드, 페이지 목록·상세, 재촬영 (SVR-007~010)'}
+  description: 프로젝트 안의 책 추가·목록·상세·도서 정보 수정·삭제·표지, 다른 프로젝트로 옮기기 (SVR-006)
+- {name: 페이지, description: '사진 업로드, 페이지 목록·상세, 재촬영, 사진 삭제·다른 책으로 옮기기 (SVR-007~010)'}
 - {name: 검수, description: 'O/X 판정, 텍스트 정정 (SVR-011~012)'}
 - {name: 제작, description: '검증 완료, 메타데이터, HWP 변환, 최종 승인, 내보내기 (SVR-013~016)'}
 - {name: 관리자, description: '가입 승인, 작업 모니터링·재처리, 전체 현황 (SVR-005, SVR-020)'}
+- {name: 도서 검색, description: '국립중앙도서관 Open API로 도서 정보·이미 있는 점자 대체자료 찾기 (책 추가 화면)'}
 - name: 공통
   description: 서버 상태 확인 (INF-001, INF-004)
 x-error-codes:
@@ -72,6 +73,7 @@ x-error-codes:
   USER_NOT_FOUND: {status: 404, message: 사용자를 찾을 수 없습니다}
   JOB_NOT_FOUND: {status: 404, message: 작업을 찾을 수 없습니다}
   BOOK_FILE_NOT_FOUND: {status: 404, message: 완성된 도서 파일이 없습니다}
+  CATALOG_BOOK_NOT_FOUND: {status: 404, message: 도서 정보를 찾을 수 없습니다}
   VERSION_CONFLICT: {status: 409, message: 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요}
   INVALID_STATE: {status: 409, message: 현재 진행 단계에서는 할 수 없는 작업입니다}
   LOGIN_ID_DUPLICATE: {status: 409, message: 이미 사용 중인 아이디입니다}
@@ -91,7 +93,10 @@ x-error-codes:
   ACCOUNT_LOCKED: {status: 423, message: 로그인 시도가 많아 잠시 잠겼습니다}
   TOO_MANY_REQUESTS: {status: 429, message: 잠시 후 다시 시도해 주세요}
   INTERNAL_ERROR: {status: 500, message: 일시적인 오류가 발생했습니다}
+  CATALOG_API_ERROR: {status: 502, message: 도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요}
   SERVICE_UNAVAILABLE: {status: 503, message: 서버가 준비되지 않았습니다}
+  CATALOG_NOT_CONFIGURED: {status: 503, message: 도서 검색을 사용할 수 없습니다. 직접 입력해 주세요}
+  CATALOG_API_TIMEOUT: {status: 504, message: 도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요}
 
 paths:
   /auth/signup:
@@ -799,6 +804,42 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/ProjectNotFound'}
 
+  /projects/{projectId}/books/move:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [책]
+      operationId: moveBooks
+      summary: 책을 다른 프로젝트로 옮기기 (여러 권 한 번에)
+      description: |
+        - 주인만. 옮길 책과 받을 프로젝트(경로의 projectId)가 모두 요청한 사람의 것이어야 한다 (아니면 403 FORBIDDEN).
+        - 책의 진행 상태와 관계없이 옮길 수 있다. 페이지·작업·메타데이터·완성 파일은 책에 붙어 있어 그대로 따라간다.
+        - 전부 옮기거나 하나도 옮기지 않는다. 받을 프로젝트가 없거나 삭제됐으면 404 PROJECT_NOT_FOUND, 옮길 책 중 하나라도 없거나 삭제됐으면 404 BOOK_NOT_FOUND.
+        - 이미 받을 프로젝트에 있는 책은 그대로 둔다 (오류 아님). 책이 빠진 프로젝트는 0권이 돼도 남는다.
+        - 잠금: 관련 프로젝트 행을 id 순으로 → 책 행을 id 순으로 (동시 요청끼리 엇갈리지 않게).
+        - 되돌리기는 원래 프로젝트를 경로에 넣어 같은 API를 다시 부른다.
+      x-requirements: [SVR-006, WEB-003]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BookMoveRequest'}
+      responses:
+        '204':
+          description: 옮김 완료
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: 받을 프로젝트 또는 옮길 책 없음 (삭제된 것 포함)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                project:
+                  value: {code: PROJECT_NOT_FOUND, message: 프로젝트를 찾을 수 없습니다, fields: []}
+                book:
+                  value: {code: BOOK_NOT_FOUND, message: 책을 찾을 수 없습니다, fields: []}
   /books/{bookId}:
     parameters:
     - $ref: '#/components/parameters/BookId'
@@ -1038,6 +1079,24 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/PageNotFound'}
+    delete:
+      tags: [페이지]
+      operationId: deletePage
+      summary: 사진 삭제 (페이지 삭제)
+      description: |
+        - 주인만. 책이 CAPTURING일 때만 (그 외 409 INVALID_STATE). 페이지 상태와 관계없이 지울 수 있다.
+        - 실제로 지운다 (페이지, 모든 버전의 사진·텍스트, 이 페이지의 작업 기록). 촬영 단계에서 잘못 찍은 사진을 없애는 용도라 이력을 남기지 않는다. 처리 중이던 작업의 결과는 반영되지 않는다.
+        - 같은 트랜잭션에서 뒤 순번을 하나씩 당겨 순번이 빈칸 없이 이어지게 한다 (검증 완료의 빠진 순번 검사에 걸리지 않게).
+        - S3 파일(모든 버전의 원본·썸네일)은 커밋 후에 지운다. 파일을 지우지 못해도 응답은 성공이다.
+        - 순번이 바뀌므로 앱은 이 책의 업로드 대기열이 비어 있을 때만 지우고, 지운 뒤 페이지 목록을 updatedSince 없이 다시 불러온다 (변경분 조회에는 지운 페이지가 나오지 않음).
+      x-requirements: [SVR-010, APP-007]
+      responses:
+        '204':
+          description: 삭제 완료
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/PageNotFound'}
+        '409': {$ref: '#/components/responses/InvalidState'}
   /pages/{pageId}/image:
     parameters:
     - $ref: '#/components/parameters/PageId'
@@ -1066,6 +1125,46 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/PageNotFound'}
+        '409': {$ref: '#/components/responses/InvalidState'}
+  /pages/{pageId}/move:
+    parameters:
+    - $ref: '#/components/parameters/PageId'
+    post:
+      tags: [페이지]
+      operationId: movePage
+      summary: 사진을 다른 책으로 옮기기
+      description: |
+        - 주인만. 원래 책과 받을 책(targetBookId)이 모두 요청한 사람의 책이고 둘 다 CAPTURING일 때만 (그 외 409 INVALID_STATE). 같은 책이면 400.
+        - 받을 책의 맨 뒤(마지막 순번 + 1, 비어 있으면 1)로 옮기고, 원래 책의 뒤 순번은 하나씩 당긴다. 한 트랜잭션.
+        - 페이지 상태·판정·사진·텍스트 이력은 그대로 따라간다. S3 파일은 옮기지 않는다 (DB에 저장된 키 그대로).
+        - 이 페이지의 대기·진행 중 작업(OCR·교열)은 취소하고 같은 작업을 받을 책으로 다시 등록한다. 끝난 작업 기록도 받을 책으로 옮긴다.
+        - 잠금: 두 책의 프로젝트 행 id 순 → 책 행 id 순 → 페이지 → 작업.
+        - 순번이 바뀌므로 앱은 두 책의 업로드 대기열이 비어 있을 때만 옮기고, 옮긴 뒤 두 책의 페이지 목록을 updatedSince 없이 다시 불러온다.
+      x-requirements: [SVR-010, APP-007]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PageMoveRequest'}
+      responses:
+        '200':
+          description: 옮긴 페이지 (seq는 받을 책에서의 새 순번)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageSummary'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: 페이지 또는 받을 책 없음 (삭제된 것 포함)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                page:
+                  value: {code: PAGE_NOT_FOUND, message: 페이지를 찾을 수 없습니다, fields: []}
+                book:
+                  value: {code: BOOK_NOT_FOUND, message: 책을 찾을 수 없습니다, fields: []}
         '409': {$ref: '#/components/responses/InvalidState'}
   /pages/{pageId}/review:
     parameters:
@@ -1706,6 +1805,125 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
               example: {code: SERVICE_UNAVAILABLE, message: 서버가 준비되지 않았습니다, fields: []}
+  /catalog/books:
+    get:
+      tags: [도서 검색]
+      operationId: searchCatalogBooks
+      summary: 도서 정보 검색 (국립중앙도서관 ISBN 서지정보)
+      description: |
+        - 승인된 사용자. 책 추가 화면에서 제목이나 ISBN으로 찾아 도서 정보를 채우는 데 쓴다. 결과는 서버에 저장하지 않는다.
+        - title과 isbn 중 하나는 꼭 보낸다 (둘 다 없으면 400). author·publisher는 추가 조건. 종이책만 찾는다.
+        - ISBN 검색은 외부 API가 앞부분 일치로 찾는다. 정확히 같은 한 권만 필요하면 상세 API를 쓴다.
+        - 결과가 없으면 404가 아니라 200 + items: [].
+        - 필드 이름은 책 추가 요청과 같다 (title, author, publisher, isbn). 고른 결과를 그대로 책 추가에 넣을 수 있다.
+        - publishDate·publishYear는 출판 예정일 기준이라 실제와 다를 수 있다. 오래된 책은 null이 많다.
+        - 외부 API 키가 서버에 없으면 503 CATALOG_NOT_CONFIGURED, 외부 오류는 502 CATALOG_API_ERROR, 응답이 5초 넘게 없으면 504 CATALOG_API_TIMEOUT. 앱·웹은 이때 손으로 입력하게 안내한다.
+      x-requirements: [SVR-006, APP-004, WEB-007]
+      parameters:
+      - name: title
+        in: query
+        description: 도서명 (부분 일치)
+        schema: {type: string, minLength: 1, maxLength: 100}
+      - name: isbn
+        in: query
+        description: ISBN-10 또는 13, 하이픈 없이
+        schema: {type: string, pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 13}
+      - name: author
+        in: query
+        description: 저자 (추가 조건)
+        schema: {type: string, maxLength: 100}
+      - name: publisher
+        in: query
+        description: 출판사 (추가 조건)
+        schema: {type: string, maxLength: 100}
+      - $ref: '#/components/parameters/Page'
+      - name: size
+        in: query
+        schema: {type: integer, format: int32, minimum: 1, maximum: 50, default: 10}
+      responses:
+        '200':
+          description: 검색 결과
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogBookPage'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '502': {$ref: '#/components/responses/CatalogApiError'}
+        '503': {$ref: '#/components/responses/CatalogNotConfigured'}
+        '504': {$ref: '#/components/responses/CatalogApiTimeout'}
+  /catalog/books/{isbn}:
+    parameters:
+    - name: isbn
+      in: path
+      required: true
+      description: ISBN-10 또는 13, 하이픈 없이
+      schema: {type: string, pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 13}
+    get:
+      tags: [도서 검색]
+      operationId: getCatalogBook
+      summary: 도서 정보 상세 (ISBN 한 권, 목차 포함)
+      description: |
+        - 승인된 사용자. ISBN이 정확히 같은 한 권만 준다. 없으면 404 CATALOG_BOOK_NOT_FOUND.
+        - 검색 결과의 필드에 목차(tocText)·분류를 더해 준다. 목차가 필요할 때만 부르면 된다.
+        - 같은 ISBN은 서버가 24시간 기억해 외부 API를 다시 부르지 않는다.
+        - 외부 오류 처리는 도서 정보 검색과 같다 (502·503·504).
+      x-requirements: [SVR-006, APP-004, WEB-007]
+      responses:
+        '200':
+          description: 도서 정보
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogBookDetail'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: 외부 서지에 그 ISBN이 없음
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {code: CATALOG_BOOK_NOT_FOUND, message: 도서 정보를 찾을 수 없습니다, fields: []}
+        '502': {$ref: '#/components/responses/CatalogApiError'}
+        '503': {$ref: '#/components/responses/CatalogNotConfigured'}
+        '504': {$ref: '#/components/responses/CatalogApiTimeout'}
+  /catalog/alternatives:
+    get:
+      tags: [도서 검색]
+      operationId: searchCatalogAlternatives
+      summary: 이미 만들어진 점자·대체자료 찾기 (중복 제작 확인)
+      description: |
+        - 승인된 사용자. 국립중앙도서관 자료검색의 장애인자료(점자자료·장애인대체자료)에서 찾는다.
+        - isbn이 있으면 ISBN으로, 없으면 title(+ author)로 찾는다. 둘 다 없으면 400.
+        - 국립중앙도서관이 가진 자료만 나온다 (다른 점자도서관이 만든 책은 빠질 수 있음). 결과가 있어도 책 추가를 막지 않고 경고만 보여 준다.
+        - 최대 20건. totalCount는 전체 건수.
+        - 외부 오류 처리는 도서 정보 검색과 같다 (502·503·504). 이 확인이 실패해도 책 추가는 할 수 있다.
+      x-requirements: [SVR-006, APP-004, WEB-007]
+      parameters:
+      - name: isbn
+        in: query
+        description: ISBN-10 또는 13, 하이픈 없이
+        schema: {type: string, pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 13}
+      - name: title
+        in: query
+        description: 도서명 (isbn이 없을 때)
+        schema: {type: string, minLength: 1, maxLength: 100}
+      - name: author
+        in: query
+        description: 저자 (title과 함께, 추가 조건)
+        schema: {type: string, maxLength: 100}
+      responses:
+        '200':
+          description: 찾은 대체자료
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogAlternativeList'}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '502': {$ref: '#/components/responses/CatalogApiError'}
+        '503': {$ref: '#/components/responses/CatalogNotConfigured'}
+        '504': {$ref: '#/components/responses/CatalogApiTimeout'}
 security:
 - bearerAuth: []
 
@@ -1847,6 +2065,24 @@ components:
             message: 지원하지 않는 파일이거나 크기가 너무 큽니다
             fields: [{field: image, reason: 'jpg, png만 가능 (10MB 이하)'}]
 
+    CatalogApiError:
+      description: 외부 도서 정보 API 오류
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: CATALOG_API_ERROR, message: 도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요, fields: []}
+    CatalogNotConfigured:
+      description: 서버에 외부 API 키가 설정되지 않음
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: CATALOG_NOT_CONFIGURED, message: 도서 검색을 사용할 수 없습니다. 직접 입력해 주세요, fields: []}
+    CatalogApiTimeout:
+      description: 외부 도서 정보 API 응답 시간 초과
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example: {code: CATALOG_API_TIMEOUT, message: 도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요, fields: []}
   schemas:
     ErrorResponse:
       type: object
@@ -2118,6 +2354,7 @@ components:
           title: 어린 왕자
           author: 앙투안 드 생텍쥐페리
           publisher: 열린책들
+          publishYear: 2015
           coverUrl:
           status: CAPTURING
           progress: {totalPages: 120, verifiedPages: 45, percent: 37}
@@ -2140,13 +2377,14 @@ components:
 
     BookSummary:
       type: object
-      required: [id, projectId, title, author, publisher, coverUrl, status, progress, createdAt, updatedAt]
+      required: [id, projectId, title, author, publisher, publishYear, coverUrl, status, progress, createdAt, updatedAt]
       properties:
         id: {type: integer, format: int64, x-db: books.id}
         projectId: {type: integer, format: int64, x-db: books.project_id}
         title: {type: string, maxLength: 255, x-db: books.title}
         author: {type: [string, 'null'], maxLength: 255, x-db: books.author}
         publisher: {type: [string, 'null'], maxLength: 255, x-db: books.publisher}
+        publishYear: {type: [integer, 'null'], format: int32, minimum: 1000, maximum: 2100, description: '출판 연도. 도서 검색(searchCatalogBooks)의 publishYear로 채우고 사람이 확인·수정', x-db: books.publish_year}
         coverUrl: {type: [string, 'null'], format: uri, description: 표지 presigned URL (5분 유효). 표지가 없으면 null}
         status: {$ref: '#/components/schemas/BookStatus'}
         progress: {$ref: '#/components/schemas/Progress'}
@@ -2214,6 +2452,7 @@ components:
         title: 어린 왕자
         author: 앙투안 드 생텍쥐페리
         publisher: 열린책들
+        publishYear: 2015
         isbn: '9788932917245'
         coverUrl:
         status: CAPTURING
@@ -2236,7 +2475,8 @@ components:
         author: {type: string, maxLength: 255, x-db: books.author}
         publisher: {type: string, maxLength: 255, x-db: books.publisher}
         isbn: {type: string, pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 20, description: 'ISBN-10 또는 13, 하이픈 없이', x-db: books.isbn}
-      example: {title: 어린 왕자, author: 앙투안 드 생텍쥐페리, publisher: 열린책들, isbn: '9788932917245'}
+        publishYear: {type: integer, format: int32, minimum: 1000, maximum: 2100, description: 출판 연도 (도서 검색 결과의 publishYear를 그대로 넣을 수 있음), x-db: books.publish_year}
+      example: {title: 어린 왕자, author: 앙투안 드 생텍쥐페리, publisher: 열린책들, isbn: '9788932917245', publishYear: 2015}
     BookUpdateRequest:
       type: object
       description: 보낸 필드만 변경. title은 null 불가. 정의되지 않은 필드(status 등)를 보내면 400
@@ -2246,8 +2486,156 @@ components:
         author: {type: [string, 'null'], maxLength: 255, x-db: books.author}
         publisher: {type: [string, 'null'], maxLength: 255, x-db: books.publisher}
         isbn: {type: [string, 'null'], pattern: '^(97[89])?[0-9]{9}[0-9X]$', maxLength: 20, x-db: books.isbn}
-      example: {author: 생텍쥐페리, isbn: null}
+        publishYear: {type: [integer, 'null'], format: int32, minimum: 1000, maximum: 2100, x-db: books.publish_year}
+      example: {author: 생텍쥐페리, isbn: null, publishYear: 2015}
       additionalProperties: false
+    BookMoveRequest:
+      type: object
+      required: [bookIds]
+      properties:
+        bookIds:
+          type: array
+          description: 옮길 책 (1~100권, 중복 불가)
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: {type: integer, format: int64, x-db: books.id}
+      example: {bookIds: [5, 6]}
+      additionalProperties: false
+    PageMoveRequest:
+      type: object
+      required: [targetBookId]
+      properties:
+        targetBookId: {type: integer, format: int64, description: 받을 책, x-db: books.id}
+      example: {targetBookId: 6}
+      additionalProperties: false
+    CatalogBook:
+      type: object
+      description: 국립중앙도서관 ISBN 서지정보 한 권. 외부 값이 비어 있으면 null
+      required: [isbn, title, author, publisher, publishYear, publishDate, coverUrl, totalPages, edition, volume, seriesTitle, seriesNo, setIsbn, setExpression]
+      properties:
+        isbn: {type: [string, 'null'], description: ISBN-13 (EA_ISBN)}
+        title: {type: string, description: 도서명 (TITLE)}
+        author: {type: [string, 'null'], description: 저자 (AUTHOR)}
+        publisher: {type: [string, 'null'], description: 출판사 (PUBLISHER)}
+        publishYear: {type: [integer, 'null'], format: int32, description: 출판 예정일의 연도}
+        publishDate: {type: [string, 'null'], format: date, description: '출판 예정일 (PUBLISH_PREDATE). 실제 출판일과 다를 수 있음'}
+        coverUrl: {type: [string, 'null'], format: uri, description: '국립중앙도서관 표지 주소 (https로 바꿔 줌). 미리보기용'}
+        totalPages: {type: [integer, 'null'], format: int32, description: '쪽수 (PAGE에서 숫자만, 예: "320 p." → 320)'}
+        edition: {type: [string, 'null'], description: 판사항 (EDITION_STMT)}
+        volume: {type: [string, 'null'], description: 권차 (VOL)}
+        seriesTitle: {type: [string, 'null'], description: 총서명 (SERIES_TITLE). 새 프로젝트 이름 제안에 사용}
+        seriesNo: {type: [string, 'null'], description: 총서 편차 (SERIES_NO)}
+        setIsbn: {type: [string, 'null'], description: 세트 ISBN (SET_ISBN)}
+        setExpression: {type: [string, 'null'], description: '세트 표현 (예: 전2권)'}
+      example:
+        isbn: '9788932917245'
+        title: 어린 왕자
+        author: 앙투안 드 생텍쥐페리
+        publisher: 열린책들
+        publishYear: 2015
+        publishDate: '2015-10-20'
+        coverUrl: 'https://www.nl.go.kr/seoji/fu/ecip/dbfiles/CIP_FILES_TBL/4919691_3.jpg'
+        totalPages: 136
+        edition: null
+        volume: null
+        seriesTitle: null
+        seriesNo: null
+        setIsbn: null
+        setExpression: null
+    CatalogBookPage:
+      type: object
+      required: [items, page, size, totalCount]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/CatalogBook'}
+        page: {type: integer}
+        size: {type: integer}
+        totalCount: {type: integer, format: int64}
+      example:
+        items:
+        - isbn: '9788932917245'
+          title: 어린 왕자
+          author: 앙투안 드 생텍쥐페리
+          publisher: 열린책들
+          publishYear: 2015
+          publishDate: '2015-10-20'
+          coverUrl: 'https://www.nl.go.kr/seoji/fu/ecip/dbfiles/CIP_FILES_TBL/4919691_3.jpg'
+          totalPages: 136
+          edition: null
+          volume: null
+          seriesTitle: null
+          seriesNo: null
+          setIsbn: null
+          setExpression: null
+        page: 0
+        size: 10
+        totalCount: 1
+    CatalogBookDetail:
+      allOf:
+      - $ref: '#/components/schemas/CatalogBook'
+      - type: object
+        required: [tocText, tocFileUrl, kdc, subject]
+        properties:
+          tocText: {type: [string, 'null'], description: 목차 텍스트 (BOOK_TB_CNT)}
+          tocFileUrl: {type: [string, 'null'], format: uri, description: '목차 파일 주소 (BOOK_TB_CNT_URL, 2021년 2월까지 만든 데이터만)'}
+          kdc: {type: [string, 'null'], description: 한국십진분류 (KDC)}
+          subject: {type: [string, 'null'], description: 주제 (SUBJECT)}
+      example:
+        isbn: '9788932917245'
+        title: 어린 왕자
+        author: 앙투안 드 생텍쥐페리
+        publisher: 열린책들
+        publishYear: 2015
+        publishDate: '2015-10-20'
+        coverUrl: 'https://www.nl.go.kr/seoji/fu/ecip/dbfiles/CIP_FILES_TBL/4919691_3.jpg'
+        totalPages: 136
+        edition: null
+        volume: null
+        seriesTitle: null
+        seriesNo: null
+        setIsbn: null
+        setExpression: null
+        tocText: null
+        tocFileUrl: null
+        kdc: '863'
+        subject: '8'
+    CatalogAlternative:
+      type: object
+      description: 국립중앙도서관이 가진 점자자료·장애인대체자료 한 건
+      required: [title, author, publisher, publishYear, typeName, mediaName, isbn, controlNo, detailUrl]
+      properties:
+        title: {type: string, description: 자료명}
+        author: {type: [string, 'null']}
+        publisher: {type: [string, 'null']}
+        publishYear: {type: [integer, 'null'], format: int32}
+        typeName: {type: [string, 'null'], description: '자료 유형 (예: 점자자료, 장애인대체자료)'}
+        mediaName: {type: [string, 'null'], description: 매체}
+        isbn: {type: [string, 'null']}
+        controlNo: {type: [string, 'null'], description: 국립중앙도서관 제어번호}
+        detailUrl: {type: [string, 'null'], format: uri, description: 국립중앙도서관 상세 화면 주소}
+    CatalogAlternativeList:
+      type: object
+      required: [items, totalCount]
+      properties:
+        items:
+          type: array
+          description: 최대 20건
+          items: {$ref: '#/components/schemas/CatalogAlternative'}
+        totalCount: {type: integer, format: int64, description: 전체 건수}
+      example:
+        items:
+        - title: '어린이의 다섯 가지 중대한 질문 : 아이와 나누는 종교적 대화. 1-2'
+          author: 프리드리히 슈바이처 지음 ;손성현 옮김
+          publisher: 샨티
+          publishYear: 2008
+          typeName: 점자자료
+          mediaName: 점자자료
+          isbn: '9788991075498'
+          controlNo: KMO201012569
+          detailUrl: 'https://www.nl.go.kr/NL/contents/search.do#viewKey=108387786&viewType=AH1'
+        totalCount: 1
     CoverResponse:
       type: object
       required: [coverUrl]

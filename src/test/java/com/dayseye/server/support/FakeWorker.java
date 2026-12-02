@@ -216,15 +216,16 @@ public class FakeWorker {
                                     String detectedPageNo, boolean enqueueProofread) {
         Boolean done = tx.execute(status -> {
             // 잠금 순서: pages → jobs (서버 API의 projects → books → pages → jobs와 같은 방향)
-            Map<String, Object> page = jdbc.queryForMap(
+            List<Map<String, Object>> pages = jdbc.queryForList(
                     "SELECT id, book_id, current_image_id FROM pages WHERE id = ? FOR UPDATE", job.pageId());
-            if (!lockMine(job) || !job.imageId().equals(toLong(page.get("current_image_id")))) {
-                status.setRollbackOnly();
+            if (pages.isEmpty() || !lockMine(job) || !job.imageId().equals(toLong(pages.getFirst().get("current_image_id")))) {
+                status.setRollbackOnly(); // 사진 삭제·작업 취소·재촬영
                 return false;
             }
+            long pageBookId = toLong(pages.getFirst().get("book_id")); // 사진 이동으로 작업을 받은 때와 다를 수 있다
             int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM page_texts WHERE page_id = ?",
                     Integer.class, job.pageId());
-            String key = "books/" + job.bookId() + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
+            String key = "books/" + pageBookId + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
             s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("text/markdown; charset=utf-8"),
                     RequestBody.fromString(text, StandardCharsets.UTF_8));
             jdbc.update("""
@@ -240,7 +241,7 @@ public class FakeWorker {
                 jdbc.update("""
                         INSERT INTO jobs (type, book_id, page_id, image_id, payload)
                         VALUES ('PROOFREAD', ?, ?, ?, JSON_OBJECT('textVersion', ?))
-                        """, job.bookId(), job.pageId(), job.imageId(), version);
+                        """, pageBookId, job.pageId(), job.imageId(), version);
             }
             jdbc.update("""
                     UPDATE job_attempts SET result = 'SUCCESS', finished_at = UTC_TIMESTAMP()

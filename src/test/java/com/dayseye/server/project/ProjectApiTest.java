@@ -102,7 +102,7 @@ class ProjectApiTest {
         assertThat(books.get(0).get("status").asString()).isEqualTo("CAPTURING");
         assertThat(books.get(0).get("progress").get("percent").asInt()).isEqualTo(50);
         assertThat(books.get(1).get("status").asString()).isEqualTo("COMPLETED");
-        assertThat(books.get(0).propertyNames()).containsExactlyInAnyOrder("id", "projectId", "title", "author", "publisher",
+        assertThat(books.get(0).propertyNames()).containsExactlyInAnyOrder("id", "projectId", "title", "author", "publisher", "publishYear",
                 "coverUrl", "status", "progress", "createdAt", "updatedAt");
         assertThat(api.get(PROJECTS + "/" + projectId, admin.accessToken()).statusCode()).isEqualTo(200);
         assertError(api.get(PROJECTS + "/" + projectId, otherProducer.accessToken()), 403, "FORBIDDEN");

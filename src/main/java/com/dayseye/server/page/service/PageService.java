@@ -24,6 +24,7 @@ import com.dayseye.server.page.dto.PageList;
 import com.dayseye.server.page.dto.PageSummary;
 import com.dayseye.server.page.dto.SeqLatest;
 import com.dayseye.server.page.repository.PageCountRepository;
+import com.dayseye.server.page.repository.PageDeletionRepository;
 import com.dayseye.server.page.repository.PageImageRepository;
 import com.dayseye.server.page.repository.PageRepository;
 import java.time.Clock;
@@ -42,7 +43,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * 페이지: 사진 업로드(페이지 생성), 목록, 상세, 재촬영.
+ * 페이지: 사진 업로드(페이지 생성), 목록, 상세, 재촬영, 사진 이동·삭제.
  * - 업로드·재촬영: 사진을 S3에 저장하고, 한 트랜잭션으로 페이지·사진 행과 OCR 작업을 저장한다.
  *   DB 저장이 실패하면 올린 파일은 지운다 (롤백 후 정리, 실패해도 서비스에는 영향 없음)
  * - 바꾸는 API는 프로젝트 행 → 책 행 → 페이지 행 → 작업 순서로 잠근다
@@ -66,6 +67,7 @@ public class PageService {
     private final PageRepository pageRepository;
     private final PageImageRepository pageImageRepository;
     private final PageCountRepository pageCountRepository;
+    private final PageDeletionRepository pageDeletionRepository;
     private final JobService jobService;
     private final StorageService storage;
     private final DbTime dbTime;
@@ -115,6 +117,52 @@ public class PageService {
     }
 
     /**
+     * 사진 이동: 주인만, 두 책 모두 촬영 단계에서만. 한 트랜잭션으로
+     * 받을 책 맨 뒤 순번으로 옮김 → 원래 책의 뒤 순번 당김 → 작업 기록을 받을 책으로 (대기·진행 중 작업은 취소 후 다시 등록).
+     * 상태·판정·사진·텍스트는 그대로, S3 파일은 옮기지 않는다 (DB에 저장된 키 그대로)
+     */
+    @Transactional
+    public PageSummary move(AuthUser user, long pageId, long targetBookId) {
+        PageAccess.MovingPage locked = access.lockForMove(user, pageId, targetBookId);
+        BookAccess.requireCapturing(locked.source());
+        BookAccess.requireCapturing(locked.target());
+        Page page = locked.page();
+        long sourceBookId = page.getBookId();
+        int oldSeq = page.getSeq();
+
+        LocalDateTime now = UtcTime.now(clock);
+        int newSeq = pageRepository.maxSeq(targetBookId) + 1;
+        page.moveTo(targetBookId, newSeq, now);
+        int shifted = pageRepository.shiftSeqsAfter(sourceBookId, oldSeq, now);
+        int requeued = jobService.moveJobsOfPage(pageId, targetBookId, now);
+        log.info("사진 이동 pageId={} bookId {}→{} seq {}→{} 당긴 페이지={} 다시 등록한 작업={}",
+                pageId, sourceBookId, targetBookId, oldSeq, newSeq, shifted, requeued);
+        return views.summary(page);
+    }
+
+    /**
+     * 사진 삭제: 주인만, 촬영 단계에서만, 페이지 상태와 관계없이. 한 트랜잭션으로
+     * 텍스트·작업·사진·페이지를 실제로 지우고 뒤 순번을 당긴다. S3 파일은 커밋 뒤에 지운다
+     */
+    @Transactional
+    public void delete(AuthUser user, long pageId) {
+        PageAccess.LockedPage locked = access.lockPageForOwner(user, pageId);
+        BookAccess.requireCapturing(locked.book());
+        Page page = locked.page();
+        long bookId = page.getBookId();
+        int seq = page.getSeq();
+
+        List<Long> jobIds = jobService.lockAllJobsOfPage(pageId);
+        List<String> keys = pageDeletionRepository.findImageKeys(pageId);
+        pageDeletionRepository.deleteTexts(pageId);
+        jobService.deleteJobsOfPage(jobIds);
+        pageDeletionRepository.deleteImagesAndPage(pageId);
+        int shifted = pageRepository.shiftSeqsAfter(bookId, seq, UtcTime.now(clock));
+        deleteAfterCommit(keys);
+        log.info("사진 삭제 bookId={} pageId={} seq={} 지운 작업={} 당긴 페이지={}", bookId, pageId, seq, jobIds.size(), shifted);
+    }
+
+    /**
      * 목록: 순번 순으로 전부. statuses가 비어 있으면 전체, updatedSince가 있으면 그 이후 바뀐 페이지만 (몇 초 겹쳐서).
      * 진행률은 항상 책 전체 기준. serverTime은 조회 전에 읽은 DB 시각 (다음 폴링의 updatedSince)
      */
@@ -154,6 +202,22 @@ public class PageService {
         SeqLatest latest = new SeqLatest(existing.getId(), existing.getSeq(), image.getVersion(),
                 UtcTime.toSeoul(image.getCreatedAt()));
         return ConflictWithLatestException.of(ErrorCode.SEQ_DUPLICATE, "seq", "중복", latest);
+    }
+
+    /** 커밋된 뒤 S3 파일을 지운다. 실패해도 응답에는 영향 없음 (DB에는 이미 키가 없음) */
+    private void deleteAfterCommit(List<String> keys) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                for (String key : keys) {
+                    try {
+                        storage.delete(key);
+                    } catch (RuntimeException e) {
+                        log.warn("지운 사진의 파일을 S3에서 지우지 못했습니다 key={}", key, e);
+                    }
+                }
+            }
+        });
     }
 
     private void deleteOnRollback(List<String> keys) {

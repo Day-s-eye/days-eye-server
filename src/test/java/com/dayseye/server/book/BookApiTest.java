@@ -46,9 +46,12 @@ class BookApiTest {
     @Test
     void 추가하면_촬영_중으로_시작하고_주인은_프로젝트_주인이다() {
         JsonNode book = TestProjects.addBook(api, producer, projectId, Map.of("title", "어린 왕자",
-                "author", "앙투안 드 생텍쥐페리", "publisher", "열린책들", "isbn", "9788932917245"));
+                "author", "앙투안 드 생텍쥐페리", "publisher", "열린책들", "isbn", "9788932917245", "publishYear", 2015));
 
         assertThat(book.get("status").asString()).isEqualTo("CAPTURING");
+        assertThat(book.get("publishYear").asInt()).isEqualTo(2015);
+        assertThat(jdbc.queryForObject("SELECT publish_year FROM books WHERE id = ?", Integer.class, book.get("id").asLong()))
+                .isEqualTo(2015);
         assertThat(book.get("projectId").asLong()).isEqualTo(projectId);
         assertThat(book.get("projectName").asString()).isEqualTo("어린왕자 시리즈");
         assertThat(book.get("owner").get("id").asLong()).isEqualTo(producer.userId());
@@ -84,11 +87,12 @@ class BookApiTest {
         Map<String, Object> body = new HashMap<>();
         body.put("title", " ");
         body.put("isbn", "978-89-329");
+        body.put("publishYear", 999);
 
         JsonNode error = assertError(api.send("POST", TestProjects.PROJECTS + "/" + projectId + "/books", ApiClient.body(body),
                 producer.accessToken()), 400, "INVALID_INPUT");
 
-        assertThat(fieldNames(error)).containsExactlyInAnyOrder("title", "isbn");
+        assertThat(fieldNames(error)).containsExactlyInAnyOrder("title", "isbn", "publishYear");
     }
 
     // ── 목록 ──

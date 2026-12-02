@@ -19,6 +19,7 @@ public record BookDetail(
         String title,
         String author,
         String publisher,
+        Integer publishYear,
         String isbn,
         String coverUrl,
         BookStatus status,
