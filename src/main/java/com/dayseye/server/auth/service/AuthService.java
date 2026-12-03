@@ -117,9 +117,12 @@ public class AuthService {
             throw new BusinessException(ErrorCode.ACCOUNT_REJECTED);
         }
         user.recordLogin(now);
+        return loginTokens(user);
+    }
 
-        RefreshTokenService.IssuedRefreshToken refreshToken = refreshTokenService.issue(user.getId());
-        return tokenResponse(user, refreshToken);
+    /** 로그인 성공 응답: 새 리프레시 토큰 발급 + 액세스 토큰 + 내 정보 (아이디 로그인·소셜 로그인·소셜 가입 공통) */
+    TokenResponse loginTokens(User user) {
+        return tokenResponse(user, refreshTokenService.issue(user.getId()));
     }
 
     /**

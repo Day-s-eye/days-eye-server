@@ -83,8 +83,21 @@ app:
     connect-timeout: 3s
     read-timeout: 5s
     cache-ttl: 24h
+  social:
+    # 구글·애플 로그인. 허용할 클라이언트 ID(client-ids)와 Android 앱 패키지는 프로필별 설정에서 (운영은 .env)
+    google:
+      issuers: accounts.google.com,https://accounts.google.com
+      jwks-url: https://www.googleapis.com/oauth2/v3/certs
+    apple:
+      issuers: https://appleid.apple.com
+      jwks-url: https://appleid.apple.com/auth/keys
+    # 처음 소셜 로그인한 사람의 가입 토큰 10분. 공개키 목록은 5초 안에 받고, 모르는 키가 와도 1분에 한 번만 다시 받음. 시각 차이 1분 허용
+    signup-token-ttl: 10m
+    keys-timeout: 5s
+    keys-min-refresh: 1m
+    clock-skew: 60s
   rate-limit:
-    # 비로그인 인증 API(가입·로그인·인증 코드·아이디 찾기·비밀번호 재설정)는 같은 IP에서 API마다 1분에 20회까지
+    # 비로그인 인증 API(가입·로그인·소셜 로그인·소셜 가입·인증 코드·아이디 찾기·비밀번호 재설정)는 같은 IP에서 API마다 1분에 20회까지
     per-ip-per-minute: 20
 
 logging:
