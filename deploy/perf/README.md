@@ -10,7 +10,7 @@
 
 ## 준비
 
-- 제작 담당자 계정으로 프로젝트와 책을 하나 만든다 (Swagger 또는 웹). 업로드는 **책 주인만** 할 수 있다 (관리자 불가)
+- 업로드는 **책 주인(제작 담당자)만** 할 수 있다 (관리자 불가). 측정마다 새 책을 쓰려면 `--new-book "제목"`으로 프로젝트·책을 스크립트가 만든다 (책 id는 실행 중에 출력). 기존 책에 이어 올리려면 `--book <책 id>`
 - 사진 폴더: jpg·png, 10MB 이하. 순서대로 `001.jpg, 002.jpg …`처럼 이름을 붙인다
 - **비용**: 사진 1장마다 OCR(Google Vision) 1회와 교열(LLM) 1회를 호출한다. Vision 무료는 월 1,000장
 - 측정한 책은 끝나면 지워도 된다 (`DELETE /books/{bookId}`)
@@ -26,7 +26,7 @@ cd ~/days-eye-server && ./deploy/perf/monitor.sh
 **2. 노트북: 업로드**
 
 ```bash
-python3 deploy/perf/upload_pages.py --book <책 id> --dir ~/Desktop/pages --login <아이디>
+python3 deploy/perf/upload_pages.py --new-book "측정 제목" --dir <사진 폴더> --login <아이디>
 ```
 
 - 비밀번호는 실행 중에 묻는다. 장수와 호출 횟수를 보여 주고 `y`를 눌러야 시작
