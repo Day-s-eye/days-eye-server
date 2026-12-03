@@ -4,6 +4,7 @@
 | socialSignup | POST | /api/v1/auth/signup/social | NONE | APP, WEB | 소셜 첫 가입 완료 (약관 동의·이름 입력) | 인증 | SVR-002 | Yes | No | No |  |
 | login | POST | /api/v1/auth/login | NONE | APP, WEB | 아이디 로그인 | 인증 | SVR-001, APP-001, WEB-001 | Yes | No | No |  |
 | socialLogin | POST | /api/v1/auth/social/{provider} | NONE | APP, WEB | 구글·애플 로그인 (기존 회원은 토큰, 처음이면 가입 토큰) | 인증 | SVR-001, APP-001, WEB-001 | Yes | No | No |  |
+| appleSignInCallback | POST | /api/v1/auth/apple/callback | NONE | APP | Android 애플 로그인 결과를 앱으로 전달 (애플이 호출, 303) | 인증 | SVR-001 | Yes | No | No |  |
 | refreshToken | POST | /api/v1/auth/refresh | NONE | APP, WEB | 액세스 토큰 재발급 | 인증 | SVR-004, WEB-001 | Yes | No | No |  |
 | logout | POST | /api/v1/auth/logout | NONE | APP, WEB | 로그아웃 (리프레시 토큰 폐기) | 인증 | SVR-004, APP-009, WEB-002 | Yes | No | No |  |
 | sendEmailCode | POST | /api/v1/auth/email-codes | NONE | APP | 계정 복구 인증 코드 메일 발송 | 인증 | SVR-003, SVR-017, APP-003 | Yes | No | No |  |
@@ -12,7 +13,7 @@
 | getMe | GET | /api/v1/users/me | LOGIN | APP, WEB | 내 정보·승인 상태 조회 | 사용자 | SVR-001, APP-009, WEB-001 | Yes | No | No |  |
 | updateMe | PATCH | /api/v1/users/me | APPROVED | APP, WEB | 내 이름 수정 | 사용자 | SVR-001 | Yes | No | No |  |
 | changePassword | PUT | /api/v1/users/me/password | LOGIN | APP, WEB | 비밀번호 변경 (모든 기기 로그아웃) | 사용자 | SVR-004, APP-009 | Yes | No | No |  |
-| withdraw | DELETE | /api/v1/users/me | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) | 사용자 | SVR-001 | Yes | No | No |  |
+| withdraw | DELETE | /api/v1/users/me | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 또는 소셜 ID 토큰으로 본인 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) | 사용자 | SVR-001 | Yes | No | No |  |
 | listProjects | GET | /api/v1/projects | PRODUCER, ADMIN | APP, WEB | 목록 (검색·정렬·책 수) | 프로젝트 | SVR-006, APP-004, WEB-003 | Yes | No | No |  |
 | createProject | POST | /api/v1/projects | PRODUCER | APP, WEB | 생성 (책 없이 시작) | 프로젝트 | SVR-006, APP-004, WEB-007 | Yes | No | No |  |
 | getProject | GET | /api/v1/projects/{projectId} | PRODUCER, ADMIN | APP, WEB | 상세 (책 목록·권별 상태·진행률) | 프로젝트 | SVR-006, APP-004, WEB-004 | Yes | No | No |  |

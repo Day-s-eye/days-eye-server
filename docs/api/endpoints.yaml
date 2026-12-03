@@ -9,6 +9,7 @@ groups:
       - { name: socialSignup, method: POST, path: /auth/signup/social, auth: NONE, clients: [APP, WEB], desc: '소셜 첫 가입 완료 (약관 동의·이름 입력)', reqs: [SVR-002] }
       - { name: login, method: POST, path: /auth/login, auth: NONE, clients: [APP, WEB], desc: '아이디 로그인', reqs: [SVR-001, APP-001, WEB-001] }
       - { name: socialLogin, method: POST, path: '/auth/social/{provider}', auth: NONE, clients: [APP, WEB], desc: '구글·애플 로그인 (기존 회원은 토큰, 처음이면 가입 토큰)', reqs: [SVR-001, APP-001, WEB-001] }
+      - { name: appleSignInCallback, method: POST, path: /auth/apple/callback, auth: NONE, clients: [APP], desc: 'Android 애플 로그인 결과를 앱으로 전달 (애플이 호출, 303)', reqs: [SVR-001] }
       - { name: refreshToken, method: POST, path: /auth/refresh, auth: NONE, clients: [APP, WEB], desc: '액세스 토큰 재발급', reqs: [SVR-004, WEB-001] }
       - { name: logout, method: POST, path: /auth/logout, auth: NONE, clients: [APP, WEB], desc: '로그아웃 (리프레시 토큰 폐기)', reqs: [SVR-004, APP-009, WEB-002] }
       - { name: sendEmailCode, method: POST, path: /auth/email-codes, auth: NONE, clients: [APP], desc: '계정 복구 인증 코드 메일 발송', reqs: [SVR-003, SVR-017, APP-003] }
@@ -20,7 +21,7 @@ groups:
       - { name: getMe, method: GET, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '내 정보·승인 상태 조회', reqs: [SVR-001, APP-009, WEB-001] }
       - { name: updateMe, method: PATCH, path: /users/me, auth: APPROVED, clients: [APP, WEB], desc: '내 이름 수정', reqs: [SVR-001] }
       - { name: changePassword, method: PUT, path: /users/me/password, auth: LOGIN, clients: [APP, WEB], desc: '비밀번호 변경 (모든 기기 로그아웃)', reqs: [SVR-004, APP-009] }
-      - { name: withdraw, method: DELETE, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)', reqs: [SVR-001] }
+      - { name: withdraw, method: DELETE, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '회원 탈퇴 (비밀번호 또는 소셜 ID 토큰으로 본인 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)', reqs: [SVR-001] }
 
   - name: 프로젝트
     endpoints:

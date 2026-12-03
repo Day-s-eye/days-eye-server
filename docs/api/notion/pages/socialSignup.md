@@ -42,11 +42,13 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | SIGNUP_TOKEN_INVALID | 가입 시간이 만료되었습니다. 소셜 로그인을 다시 진행해 주세요 |
 | 409 | SOCIAL_ALREADY_LINKED | 이미 가입된 소셜 계정입니다 |
-| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 |
+| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 (중복) |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ## Memo
-- 1차 구현에서는 보류 (추후 구현).
-- users(PENDING) + social_accounts 생성, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
+- signupToken(소셜 로그인의 SIGNUP_REQUIRED 응답, 10분)에 담긴 소셜 계정으로 가입.
+- users(PENDING, 이메일은 제공자가 준 값) + social_accounts 생성, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
+- 아이디·비밀번호는 없다 (loginId null). 그 사이 같은 소셜 계정이 가입됐으면 409 SOCIAL_ALREADY_LINKED, 같은 이메일이 가입됐으면 409 EMAIL_DUPLICATE. 같은 IP 분당 20회.
 
 ## Types
 ```
