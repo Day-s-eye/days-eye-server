@@ -30,7 +30,7 @@ x-worker: &worker
     - path: worker.env
       required: false
   restart: always
-  mem_limit: 512m
+  mem_limit: 640m
   logging: *logging
 
 services:
@@ -39,17 +39,19 @@ services:
     image: days-eye-api:latest
     env_file: .env
     environment:
-      # 프리 티어 EC2(메모리 1GB) 기준. 힙 384MB + 메타스페이스·스레드 등 = 컨테이너 약 700MB
-      JAVA_TOOL_OPTIONS: ${API_JAVA_OPTS:--Xms128m -Xmx384m -XX:+UseSerialGC}
+      # EC2 t3.medium(메모리 4GB) 기준. 힙 768MB + 메타스페이스·스레드 등 = 컨테이너 약 1.1GB (한도 1280MB)
+      # .env에 API_JAVA_OPTS가 있으면 그 값이 우선한다
+      JAVA_TOOL_OPTIONS: ${API_JAVA_OPTS:--Xms256m -Xmx768m -XX:+UseSerialGC}
       TZ: UTC
     ports:
       - "80:8080"
     restart: always
-    mem_limit: 768m
+    mem_limit: 1280m
     logging: *logging
 
-  # 워커 3개 (AI 저장소 worker/Dockerfile 이미지 하나를 WORKER_TYPE만 바꿔 띄움). 한도 각 512MB.
-  # 실사용은 OCR 약 393MB(각주 켜면 473MB)·교열 56MB·DAISY 56MB (AI 팀 측정, 11/28). 2GB 기계 + 스왑 4GB
+  # 워커 3개 (AI 저장소 worker/Dockerfile 이미지 하나를 WORKER_TYPE만 바꿔 띄움). 한도 각 640MB.
+  # 실사용은 OCR 약 393MB(각주 켜면 473MB)·교열 56MB·DAISY 56MB (AI 팀 측정, 11/28). 4GB 기계 + 스왑 4GB
+  # 한도 합계: api 1280MB + 워커 640MB × 3 = 3.2GB (t3.medium 실제 메모리 약 3.7GiB)
   worker-ocr:
     <<: *worker
     environment:

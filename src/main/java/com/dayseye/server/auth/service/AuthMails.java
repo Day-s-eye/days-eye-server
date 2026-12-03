@@ -1,6 +1,7 @@
 package com.dayseye.server.auth.service;
 
 import com.dayseye.server.auth.domain.CodePurpose;
+import com.dayseye.server.auth.domain.SocialProvider;
 import com.dayseye.server.notification.service.MailMessage;
 import com.dayseye.server.user.domain.User;
 import java.time.Duration;
@@ -24,6 +25,20 @@ final class AuthMails {
 
                 관리자 화면에서 승인하거나 반려해 주세요.
                 """.formatted(applicant.getName(), loginId, applicant.getEmail()));
+    }
+
+    /** 관리자에게: 구글·애플로 새 가입 신청 */
+    static MailMessage socialSignupRequest(String adminEmail, User applicant, SocialProvider provider) {
+        String method = provider == SocialProvider.GOOGLE ? "Google 계정" : "Apple 계정";
+        return new MailMessage(adminEmail, PREFIX + "가입 승인 요청: " + applicant.getName(), """
+                새 가입 신청이 있습니다.
+
+                이름: %s
+                가입 방법: %s
+                이메일: %s
+
+                관리자 화면에서 승인하거나 반려해 주세요.
+                """.formatted(applicant.getName(), method, applicant.getEmail()));
     }
 
     /** 사용자에게: 계정 복구 인증 코드 */

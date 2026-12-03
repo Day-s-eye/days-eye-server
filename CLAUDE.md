@@ -6,7 +6,7 @@
 
 | 문서 | 내용 | 용도 |
 | --- | --- | --- |
-| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 53개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
+| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 54개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
 | `docs/api/endpoints.yaml` | API별 권한·사용처(앱/웹)·요구사항 매핑 | Notion 표의 원본 |
 | `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (자동 생성) | 공통 규칙·오류 코드 목록·API별 Memo를 빠르게 볼 때 |
 | `docs/erd/days_eye_erd.dbml` | ERD (16개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
@@ -20,6 +20,7 @@
 | `docs/api/변경_안내_2026-12-02_업로드_재전송.md` | 업로드 재전송 식별(clientRef) 안내 (앱 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-02_승인해제_재촬영취소.md` | 승인 해제 API, 재촬영 요청 되돌리기, 삽화 생략 `value` 안내 (웹 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-02_낱말_신뢰도.md` | 쪽 상세의 OCR 낱말 신뢰도(wordConfidences)와 웹 표시 기준 (웹·AI 공유용) | 손으로 쓴 공유 문서 |
+| `docs/api/변경_안내_2026-12-03_구글_애플_로그인.md` | 구글·애플 로그인, Android 애플 결과 전달, 소셜 계정 탈퇴 안내 (앱·웹 공유용) | 손으로 쓴 공유 문서 |
 | `docs/worker/작업_큐_계약.md` | 서버 ↔ AI 워커 작업 큐 규칙 (선점·하트비트·완료·실패 보고 SQL, 결과 형식) | AI 팀에 공유. 작업 큐 코드를 바꾸면 같이 고친다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
@@ -50,7 +51,7 @@
 ```
 com.dayseye.server
 ├── common          공통 응답·오류, 예외 핸들러, 보안(JWT 필터), 설정, 유틸
-├── auth            인증 (가입, 로그인, 토큰, 계정 복구. 소셜 로그인은 보류)
+├── auth            인증 (가입, 로그인, 토큰, 계정 복구, 구글·애플 로그인)
 ├── user            사용자 (내 정보, 비밀번호)
 ├── project         프로젝트 (여러 권의 묶음)
 ├── book            책 (도서 정보·진행 상태, 책 단위 공통 확인 BookAccess)
@@ -132,7 +133,7 @@ com.dayseye.server
 - `currentJob`: 가장 최근 책 단위 작업이 PENDING·RUNNING·FAILED면 보여 주고 DONE이면 null
 - CORS는 local 프로필에서만 연다 (운영은 CloudFront로 같은 주소). 허용 주소는 `app.cors.allowed-origins` (기본 localhost:5173, 3000)
 - 첫 관리자 계정의 아이디·이메일·비밀번호 해시는 모두 환경변수
-- 소셜 로그인(`socialLogin`, `socialSignup`)은 1차 구현에서 보류. `social_accounts` 테이블은 만들고, `NO_LOCAL_ACCOUNT` 검사는 미리 넣는다
+- 소셜 로그인(`socialLogin`, `socialSignup`)은 1차 구현에서 보류했다가 2026-12-03에 구현 (아래 절). `NO_LOCAL_ACCOUNT` 검사는 그대로
 - 잠금 순서: 프로젝트 아래(책·페이지·작업·메타데이터 등)를 바꾸는 모든 API는 먼저 `SELECT … FROM projects WHERE id=? AND deleted_at IS NULL FOR UPDATE`. 잠금 순서는 projects → books → pages → jobs로 고정 (FOR SHARE로 시작하지 않는다). 워커·복구 스케줄러는 projects를 잠그지 않고 books → jobs, pages → jobs
 - 요청 제한: 비로그인 인증 API(signup, login, email-codes, find-id, reset-password)는 같은 IP 분당 20회(API마다 따로 셈, 서버 메모리, 설정값 `app.rate-limit`). 본문을 읽기 전에 세므로 입력이 틀린 요청도 포함. 인증 코드는 같은 이메일 최근 24시간 10회. IP는 `X-Forwarded-For`의 마지막 값(CloudFront가 붙인 값)
 - 비밀번호는 ASCII 33~126만 허용 (BCrypt 72바이트 한계). 로그인·현재 비밀번호 확인에서 규칙 밖 입력은 BCrypt를 돌리지 않고 불일치로 처리. 없는 아이디도 더미 BCrypt 비교를 한 번 돌린다
@@ -196,10 +197,19 @@ com.dayseye.server
 - 구조 검수 중 OCR 화면은 읽기 전용 (쪽 텍스트 정정·판정·재촬영은 CAPTURING만). 구조 → 촬영 단계 되돌리기는 검수 보고서 #16으로 계속 미룸. 구조 데이터는 책 전체 단위로 주고받고, 쪽 나누기(`page_mark` 기준)는 웹이 한다
 - 미룬 것: 표지 삭제(선택), 쪽별 구조·최종 확인 상태 저장(새 테이블), 구조 블록 종류·속성 확장(AI의 HWPX 변환과 함께 정함. 글자 크기 같은 시각 서식은 저장하지 않는 쪽을 추천)
 
+## 확정된 구현 결정 (2026-12-03, 구글·애플 로그인)
+
+- 웹·앱(Flutter, iOS·Android) 모두 구글·애플 로그인. 앱스토어 심사 전이라 애플 토큰 폐기(revoke)·`.p8` 키는 쓰지 않는다 (사용자 결정)
+- 서버는 앱·웹이 받은 ID 토큰만 확인한다 (RS256, 제공자 공개키 목록을 메모리에 두고 모르는 kid면 다시 받음, iss, aud, 만료 60초 여유). 허용 aud는 `GOOGLE_CLIENT_IDS`(웹 클라이언트 ID = Flutter `serverClientId`, iOS 클라이언트 ID), `APPLE_CLIENT_IDS`(번들 ID `com.dayseye`, Services ID). 운영에서 빠지면 시작 실패. Android 구글 클라이언트는 앱 확인용이라 서버 설정 없음
+- Android 애플: 앱이 애플 웹 로그인 → 애플이 `POST /auth/apple/callback`에 form_post → 서버가 `intent://callback?…#Intent;package=…;scheme=signinwithapple;end`로 303 → 앱이 id_token으로 `/auth/social/apple`. 패키지는 `APPLE_ANDROID_PACKAGE`(선택). JSON이 아닌 유일한 API라 명세 검사 규칙 6은 3xx를, 규칙 8은 `x-external-names` 스키마를 건너뜀
+- 같은 이메일의 기존 계정은 제공자가 email_verified를 줄 때만 자동 연결 (애플은 문자열 "true"도 인정). 가입 토큰은 서버 JWT(HS256, typ `social-signup`, 10분). 소셜 가입은 아이디 가입과 같이 PENDING + 관리자 메일
+- 회원 탈퇴 본인 확인: 아이디 계정은 password, 소셜로만 가입한 계정은 `idToken`(다시 로그인해 받은 토큰, 내 계정에 연결된 것만). 틀리면 400 INVALID_INPUT(fields idToken). 409 NO_LOCAL_ACCOUNT는 탈퇴에서 빠짐
+- 요청 제한: socialLogin·socialSignup도 같은 IP 분당 20회. 테스트는 `FakeIdentityProvider`(JDK HTTP 서버로 공개키 목록, 직접 서명한 토큰)
+
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 
 - 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
-- 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2는 프리 티어 t3.small 2GB, 설정은 1GB에서도 돌게 API 768MB. 2026-11-18 4GB에서 변경)
+- 1단계: BCrypt 해시의 `$`가 compose·`.env`에서 변수로 해석돼 깨진다 → `.env`는 작은따옴표, compose 파일은 `$$`. 시작 시 해시 형식 검사. prod compose에 JVM `-Xmx`와 `mem_limit` (EC2는 t3.medium 4GB, API 1280MB(힙 768MB)·워커 각 640MB. 2026-12-03 t3.small 2GB에서 올림)
 - 2단계: JVM 기본 시간대가 서울이면 Hibernate가 LocalDateTime을 쓰고 읽을 때 9시간 밀린다 → JVM을 UTC로 실행 (테스트로 확인함). `@ExceptionHandler(Exception.class)`가 `@PreAuthorize`의 AccessDeniedException을 삼키지 않게 403 처리를 따로 둔다. JWT 라이브러리는 jjwt + Gson 모듈(Boot 4는 Jackson 3이라 Jackson 2를 끌어오지 않음)
 - 2단계: 필터 단계 오류(JWT, 승인 게이트, CloudFront 헤더, /error)는 `@RestControllerAdvice`가 못 잡는다 → AuthenticationEntryPoint·AccessDeniedHandler·ErrorController에서 같은 ErrorResponse. `security: []`인 API(refresh, logout 등)는 Authorization 헤더가 만료·위조여도 무시. API 응답에 `Cache-Control: no-store`
 - 4단계: Spring은 모르는 필드를 무시하므로 `additionalProperties: false` 요청은 따로 거부(UnrecognizedPropertyException → INVALID_INPUT + fields). PATCH는 JsonNullable·JsonNode로 "안 보냄"과 null 구분. multipart 기본 1MB → 파일 10MB·요청 약 11MB, Tomcat max-swallow-size도 늘림, MaxUploadSizeExceededException → 400 INVALID_FILE
@@ -231,7 +241,7 @@ com.dayseye.server
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
 | 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
 
-지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료). 2026-11-27 여러 권·회원 탈퇴, 2026-12-01 설정 API(이름 수정·역할 변경), 2026-12-02 사진 이동·삭제·책 프로젝트 이동·도서 검색 3개·승인 해제 추가로 53개 중 소셜 로그인 2개 외 51개 구현. 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
+지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료). 2026-11-27 여러 권·회원 탈퇴, 2026-12-01 설정 API(이름 수정·역할 변경), 2026-12-02 사진 이동·삭제·책 프로젝트 이동·도서 검색 3개·승인 해제, 2026-12-03 구글·애플 로그인(Android 애플 결과 전달 포함) 추가로 54개 전부 구현. 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
 
 ## 각 단계에서 하는 검증
 

@@ -4,6 +4,7 @@ import com.dayseye.server.auth.domain.LocalCredential;
 import com.dayseye.server.auth.repository.EmailCodeRepository;
 import com.dayseye.server.auth.repository.LocalCredentialRepository;
 import com.dayseye.server.auth.repository.SocialAccountRepository;
+import com.dayseye.server.auth.service.IdTokenVerifier;
 import com.dayseye.server.auth.service.PasswordChecker;
 import com.dayseye.server.auth.service.RefreshTokenService;
 import com.dayseye.server.book.domain.Book;
@@ -23,6 +24,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,7 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 회원 탈퇴 (DELETE /users/me, 2026-11-27 결정). 한 트랜잭션으로:
- * 1. 비밀번호로 본인 확인 (틀리면 로그인 실패 횟수에 합산, 실패 기록은 오류 응답이어도 커밋)
+ * 1. 본인 확인: 아이디 가입자는 비밀번호(틀리면 로그인 실패 횟수에 합산, 실패 기록은 오류 응답이어도 커밋),
+ *    구글·애플로만 가입한 사람은 방금 받은 ID 토큰(이 계정에 연결된 소셜 계정의 토큰이어야 함)
  * 2. 승인된 관리자가 본인 한 명뿐이면 409 LAST_ADMIN
  * 3. 내 프로젝트의 완료되지 않은 책은 삭제 표시 + 대기·진행 중 작업 취소. 완료된 책은 도서관 자산이라 남긴다.
  *    남은 책이 없는 프로젝트는 삭제 표시 (잠금 순서 projects → books → jobs)
@@ -50,13 +53,16 @@ public class WithdrawalService {
     private final ProjectRepository projectRepository;
     private final BookRepository bookRepository;
     private final PasswordChecker passwordChecker;
+    private final IdTokenVerifier idTokenVerifier;
     private final RefreshTokenService refreshTokenService;
     private final JobService jobService;
     private final Clock clock;
 
     @Transactional(noRollbackFor = BusinessException.class)
-    public void withdraw(AuthUser authUser, String password) {
+    public void withdraw(AuthUser authUser, String password, String idToken) {
         long userId = authUser.userId();
+        // ID 토큰 확인(공개키 조회)은 행을 잠그기 전에 한다. 이 계정의 소셜 계정인지는 잠근 뒤에 본다
+        Optional<IdTokenVerifier.Identity> identity = Optional.ofNullable(idToken).map(this::verifyIdToken);
         // 관리자면 승인된 관리자 행을 id 순으로 모두 잠근다 (본인 포함). 동시에 탈퇴해도 마지막 한 명은 남게
         List<User> admins = authUser.isApproved() && authUser.role() == UserRole.ADMIN ? userRepository.lockApprovedAdmins() : List.of();
         User user = userRepository.findForUpdateById(userId).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
@@ -65,12 +71,22 @@ public class WithdrawalService {
         }
 
         LocalDateTime now = UtcTime.now(clock);
-        LocalCredential credential = credentialRepository.findForUpdate(userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NO_LOCAL_ACCOUNT));
-        switch (passwordChecker.check(credential, password, now)) {
-            case LOCKED -> throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
-            case MISMATCHED -> throw BusinessException.withField(ErrorCode.CURRENT_PASSWORD_MISMATCH, "password", "불일치");
-            case MATCHED -> {
+        Optional<LocalCredential> credential = credentialRepository.findForUpdate(userId);
+        if (credential.isPresent()) {
+            if (password == null) {
+                throw BusinessException.withField(ErrorCode.INVALID_INPUT, "password", "필수 항목입니다");
+            }
+            switch (passwordChecker.check(credential.get(), password, now)) {
+                case LOCKED -> throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
+                case MISMATCHED -> throw BusinessException.withField(ErrorCode.CURRENT_PASSWORD_MISMATCH, "password", "불일치");
+                case MATCHED -> {
+                }
+            }
+        } else {
+            IdTokenVerifier.Identity verified = identity
+                    .orElseThrow(() -> BusinessException.withField(ErrorCode.INVALID_INPUT, "idToken", "필수 항목입니다"));
+            if (!socialAccountRepository.existsByUserIdAndProviderAndProviderSubject(userId, verified.provider(), verified.subject())) {
+                throw BusinessException.withField(ErrorCode.INVALID_INPUT, "idToken", "본인 확인 실패");
             }
         }
         if (!admins.isEmpty() && admins.stream().allMatch(admin -> admin.getId() == userId)) {
@@ -88,6 +104,15 @@ public class WithdrawalService {
         credentialRepository.deleteById(userId);
         userRepository.findById(userId).orElseThrow().withdraw(now);
         log.info("회원 탈퇴 userId={} 삭제한 책={} 남긴 완료 책={} 폐기한 토큰={}", userId, books[0], books[1], revoked);
+    }
+
+    /** 틀린 토큰은 401이 아니라 400 (앱·웹이 로그인 만료로 오해하지 않게. 비밀번호 불일치도 400) */
+    private IdTokenVerifier.Identity verifyIdToken(String idToken) {
+        try {
+            return idTokenVerifier.verifyAny(idToken);
+        } catch (BusinessException e) {
+            throw BusinessException.withField(ErrorCode.INVALID_INPUT, "idToken", "본인 확인 실패");
+        }
     }
 
     /** @return [삭제한 책 수, 남긴 완료 책 수] */
