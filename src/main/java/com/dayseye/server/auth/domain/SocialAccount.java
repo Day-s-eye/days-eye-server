@@ -15,10 +15,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/**
- * social_accounts: 소셜 로그인 수단. 소셜 로그인 API는 1차 구현에서 보류라 지금은 읽기만 한다
- * (내 정보의 socialProviders, 소셜 전용 가입자 판단).
- */
+/** social_accounts: 소셜 로그인 수단 (구글·애플 계정의 sub). 한 사용자에 제공자별로 연결될 수 있다 */
 @Entity
 @Table(name = "social_accounts")
 @Getter
@@ -42,4 +39,13 @@ public class SocialAccount {
 
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    /** 소셜 계정 연결 (첫 소셜 가입, 같은 이메일의 기존 계정에 연결) */
+    public static SocialAccount link(long userId, SocialProvider provider, String providerSubject) {
+        SocialAccount account = new SocialAccount();
+        account.userId = userId;
+        account.provider = provider;
+        account.providerSubject = providerSubject;
+        return account;
+    }
 }

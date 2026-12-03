@@ -40,15 +40,18 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | SOCIAL_TOKEN_INVALID | 소셜 로그인 인증에 실패했습니다 |
 | 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
-| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 |
+| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 (중복) |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ## Memo
-- 1차 구현에서는 보류 (추후 구현). 그동안 앱·웹은 아이디 로그인만 사용한다.
-- ID 토큰 서명 검증 후 sub로 social_accounts 조회.
+- ID 토큰 확인: 서명(RS256, 제공자 공개키 목록), 발급자(구글 accounts.google.com, 애플 https://appleid.apple.com), 만료(60초 여유), 대상(aud)이 서버에 등록된 클라이언트 ID 중 하나인지.
+- 구글 aud: 웹 클라이언트 ID(웹, Flutter의 serverClientId), iOS 클라이언트 ID (서버 설정 GOOGLE_CLIENT_IDS)
+- 애플 aud: 앱 번들 ID(iOS), Services ID(웹·Android) (서버 설정 APPLE_CLIENT_IDS)
+- 확인 후 sub로 social_accounts 조회.
 - 있으면 로그인 → result=LOGGED_IN + 토큰
-- 없고, 같은 이메일의 기존 사용자가 있으며 제공자가 이메일 인증을 보장하면(email_verified) 기존 계정에 연결 후 로그인
-- 없으면 result=SIGNUP_REQUIRED + 10분짜리 signupToken (약관 동의·이름 입력 화면으로)
-- 애플은 이름을 첫 인증 때만 앱에 주므로, 앱이 받은 이름을 name으로 함께 보낸다.
+- 없고, 같은 이메일의 기존 사용자가 있으며 제공자가 이메일 인증을 보장하면(email_verified) 기존 계정에 연결 후 로그인. 보장하지 않으면 409 EMAIL_DUPLICATE
+- 둘 다 없으면 result=SIGNUP_REQUIRED + 10분짜리 signupToken (약관 동의·이름 입력 화면으로). 이메일이 없거나 인증되지 않은 토큰은 401 SOCIAL_TOKEN_INVALID 애플은 이름을 첫 인증 때만 앱에 주므로, 앱이 받은 이름을 name으로 함께 보낸다 (가입 화면 기본값).
+- 미승인 계정도 LOGGED_IN (승인 대기 화면으로, 아이디 로그인과 같음). 같은 IP 분당 20회.
 
 ## Types
 ```
