@@ -1,4 +1,4 @@
-# Days eye API 명세 v0.1.0 (전체 46개)
+# Days eye API 명세 v0.1.0 (전체 54개)
 
 - 형식: OpenAPI 3.1.0 / 기본 경로: `/api/v1`
 - openapi.yaml에서 자동 생성된 문서. 직접 고치지 말고 명세를 고친 뒤 다시 생성할 것
@@ -6,7 +6,7 @@
 ## 1. 공통 규칙
 
 1. 기본 경로: /api/v1 (웹 호스팅 방식이 정해지면 servers 한 줄만 바꿔 /v1로 변경 가능)
-2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /books, /pages, /admin), 경로 조각은 kebab-case.
+2. 경로: 영역 이름으로 시작하고 복수형 사용 (/auth, /users, /projects, /books, /pages, /catalog, /admin), 경로 조각은 kebab-case.
    목록·생성은 상위 자원 아래(/projects/{projectId}/books, /books/{bookId}/pages), 하나를 다룰 때는 짧게(/books/{bookId}, /pages/{pageId}).
    상태를 바꾸는 단계 동작은 POST + 동작 이름(/books/{bookId}/build)으로 표현
 3. 인증: Authorization: Bearer {액세스 토큰} (30분). 리프레시 토큰(14일)은 요청 본문으로 주고받고, 재발급마다 새로 발급
@@ -56,6 +56,7 @@
 | 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
 | 404 | JOB_NOT_FOUND | 작업을 찾을 수 없습니다 |
 | 404 | BOOK_FILE_NOT_FOUND | 완성된 도서 파일이 없습니다 |
+| 404 | CATALOG_BOOK_NOT_FOUND | 도서 정보를 찾을 수 없습니다 |
 | 409 | VERSION_CONFLICT | 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요 |
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
 | 409 | LOGIN_ID_DUPLICATE | 이미 사용 중인 아이디입니다 |
@@ -75,11 +76,14 @@
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 | 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 | 500 | INTERNAL_ERROR | 일시적인 오류가 발생했습니다 |
+| 502 | CATALOG_API_ERROR | 도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요 |
 | 503 | SERVICE_UNAVAILABLE | 서버가 준비되지 않았습니다 |
+| 503 | CATALOG_NOT_CONFIGURED | 도서 검색을 사용할 수 없습니다. 직접 입력해 주세요 |
+| 504 | CATALOG_API_TIMEOUT | 도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요 |
 
 ## 3. 전체 목록
 
-### 인증 (9개)
+### 인증 (10개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -87,6 +91,7 @@
 | socialSignup | POST | `/api/v1/auth/signup/social` | NONE | APP, WEB | 소셜 첫 가입 완료 (약관 동의·이름 입력) |
 | login | POST | `/api/v1/auth/login` | NONE | APP, WEB | 아이디 로그인 |
 | socialLogin | POST | `/api/v1/auth/social/{provider}` | NONE | APP, WEB | 구글·애플 로그인 (기존 회원은 토큰, 처음이면 가입 토큰) |
+| appleSignInCallback | POST | `/api/v1/auth/apple/callback` | NONE | APP | Android 애플 로그인 결과를 앱으로 전달 (애플이 호출, 303) |
 | refreshToken | POST | `/api/v1/auth/refresh` | NONE | APP, WEB | 액세스 토큰 재발급 |
 | logout | POST | `/api/v1/auth/logout` | NONE | APP, WEB | 로그아웃 (리프레시 토큰 폐기) |
 | sendEmailCode | POST | `/api/v1/auth/email-codes` | NONE | APP | 계정 복구 인증 코드 메일 발송 |
@@ -100,7 +105,7 @@
 | getMe | GET | `/api/v1/users/me` | LOGIN | APP, WEB | 내 정보·승인 상태 조회 |
 | updateMe | PATCH | `/api/v1/users/me` | APPROVED | APP, WEB | 내 이름 수정 |
 | changePassword | PUT | `/api/v1/users/me/password` | LOGIN | APP, WEB | 비밀번호 변경 (모든 기기 로그아웃) |
-| withdraw | DELETE | `/api/v1/users/me` | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) |
+| withdraw | DELETE | `/api/v1/users/me` | LOGIN | APP, WEB | 회원 탈퇴 (비밀번호 또는 소셜 ID 토큰으로 본인 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화) |
 
 ### 프로젝트 (5개)
 
@@ -112,7 +117,7 @@
 | updateProject | PATCH | `/api/v1/projects/{projectId}` | PRODUCER | APP, WEB | 프로젝트 이름 수정 |
 | deleteProject | DELETE | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (안의 책 전부, 완료 책이 있으면 관리자만) |
 
-### 책 (6개)
+### 책 (7개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -122,8 +127,9 @@
 | updateBook | PATCH | `/api/v1/books/{bookId}` | PRODUCER | APP, WEB | 도서 정보 수정 |
 | deleteBook | DELETE | `/api/v1/books/{bookId}` | PRODUCER, ADMIN | APP, WEB | 책 삭제 (삭제 표시 방식, 완료 도서는 관리자만) |
 | uploadBookCover | PUT | `/api/v1/books/{bookId}/cover` | PRODUCER | WEB | 표지 이미지 업로드 |
+| moveBooks | POST | `/api/v1/projects/{projectId}/books/move` | PRODUCER | WEB | 책을 다른 프로젝트로 옮기기 (여러 권 한 번에, 전부 또는 하나도 안 옮김) |
 
-### 페이지 (4개)
+### 페이지 (6개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -131,6 +137,8 @@
 | listPages | GET | `/api/v1/books/{bookId}/pages` | PRODUCER, ADMIN | APP, WEB | 페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회) |
 | getPage | GET | `/api/v1/pages/{pageId}` | PRODUCER, ADMIN | APP, WEB | 페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태) |
 | replacePageImage | PUT | `/api/v1/pages/{pageId}/image` | PRODUCER | APP | 재촬영 (사진 교체 → OCR 재등록) |
+| deletePage | DELETE | `/api/v1/pages/{pageId}` | PRODUCER | APP | 사진 삭제 (실제 삭제, 뒤 순번 당김, 촬영 단계만) |
+| movePage | POST | `/api/v1/pages/{pageId}/move` | PRODUCER | APP | 사진을 다른 책 맨 뒤로 옮기기 (원래 책 순번 당김, 촬영 단계만) |
 
 ### 검수 (3개)
 
@@ -152,19 +160,28 @@
 | returnToReview | POST | `/api/v1/books/{bookId}/return` | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) |
 | exportBook | GET | `/api/v1/books/{bookId}/export` | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 |
 
+### 도서 검색 (3개)
+
+| Name | Method | Path | Auth | Client | 설명 |
+| --- | --- | --- | --- | --- | --- |
+| searchCatalogBooks | GET | `/api/v1/catalog/books` | PRODUCER, ADMIN | APP, WEB | 도서 정보 검색 (국립중앙도서관 ISBN 서지정보, 제목·ISBN) |
+| getCatalogBook | GET | `/api/v1/catalog/books/{isbn}` | PRODUCER, ADMIN | APP, WEB | 도서 정보 상세 (ISBN 한 권, 목차 포함) |
+| searchCatalogAlternatives | GET | `/api/v1/catalog/alternatives` | PRODUCER, ADMIN | APP, WEB | 이미 있는 점자·대체자료 찾기 (중복 제작 경고) |
+
 ### 공통 (1개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | healthCheck | GET | `/api/v1/health` | NONE | APP, WEB | 서버 상태 확인 (배포·모니터링용) |
 
-### 관리자 (7개)
+### 관리자 (8개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | listUsersForApproval | GET | `/api/v1/admin/users` | ADMIN | WEB | 사용자 목록 (승인 상태·역할 필터) |
 | approveUser | POST | `/api/v1/admin/users/{userId}/approve` | ADMIN | WEB | 가입 승인 (역할·소속 지정, 결과 메일) |
 | rejectUser | POST | `/api/v1/admin/users/{userId}/reject` | ADMIN | WEB | 가입 반려 (사유, 결과 메일) |
+| revokeUserApproval | POST | `/api/v1/admin/users/{userId}/revoke` | ADMIN | WEB | 승인 해제 (승인 대기로 되돌림, 토큰 폐기) |
 | changeUserRole | PUT | `/api/v1/admin/users/{userId}/role` | ADMIN | WEB | 역할 변경 (관리자 지정·해제, 마지막 관리자 보호) |
 | listJobs | GET | `/api/v1/admin/jobs` | ADMIN | WEB | 작업 목록 (실패 필터, 시도 이력) |
 | retryJob | POST | `/api/v1/admin/jobs/{jobId}/retry` | ADMIN | WEB | 실패 작업 재처리 |
@@ -280,11 +297,13 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | SIGNUP_TOKEN_INVALID | 가입 시간이 만료되었습니다. 소셜 로그인을 다시 진행해 주세요 |
 | 409 | SOCIAL_ALREADY_LINKED | 이미 가입된 소셜 계정입니다 |
-| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 |
+| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 (중복) |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ##### Memo
-- 1차 구현에서는 보류 (추후 구현).
-- users(PENDING) + social_accounts 생성, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
+- signupToken(소셜 로그인의 SIGNUP_REQUIRED 응답, 10분)에 담긴 소셜 계정으로 가입.
+- users(PENDING, 이메일은 제공자가 준 값) + social_accounts 생성, 승인된 관리자(ADMIN) 전원에게 승인 요청 메일. 바로 토큰 발급 (승인 대기 화면용).
+- 아이디·비밀번호는 없다 (loginId null). 그 사이 같은 소셜 계정이 가입됐으면 409 SOCIAL_ALREADY_LINKED, 같은 이메일이 가입됐으면 409 EMAIL_DUPLICATE. 같은 IP 분당 20회.
 
 ##### Types
 ```
@@ -419,15 +438,18 @@ None
 | 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
 | 401 | SOCIAL_TOKEN_INVALID | 소셜 로그인 인증에 실패했습니다 |
 | 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
-| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 |
+| 409 | EMAIL_DUPLICATE | 이미 가입된 이메일입니다 (중복) |
+| 429 | TOO_MANY_REQUESTS | 잠시 후 다시 시도해 주세요 |
 
 ##### Memo
-- 1차 구현에서는 보류 (추후 구현). 그동안 앱·웹은 아이디 로그인만 사용한다.
-- ID 토큰 서명 검증 후 sub로 social_accounts 조회.
+- ID 토큰 확인: 서명(RS256, 제공자 공개키 목록), 발급자(구글 accounts.google.com, 애플 https://appleid.apple.com), 만료(60초 여유), 대상(aud)이 서버에 등록된 클라이언트 ID 중 하나인지.
+- 구글 aud: 웹 클라이언트 ID(웹, Flutter의 serverClientId), iOS 클라이언트 ID (서버 설정 GOOGLE_CLIENT_IDS)
+- 애플 aud: 앱 번들 ID(iOS), Services ID(웹·Android) (서버 설정 APPLE_CLIENT_IDS)
+- 확인 후 sub로 social_accounts 조회.
 - 있으면 로그인 → result=LOGGED_IN + 토큰
-- 없고, 같은 이메일의 기존 사용자가 있으며 제공자가 이메일 인증을 보장하면(email_verified) 기존 계정에 연결 후 로그인
-- 없으면 result=SIGNUP_REQUIRED + 10분짜리 signupToken (약관 동의·이름 입력 화면으로)
-- 애플은 이름을 첫 인증 때만 앱에 주므로, 앱이 받은 이름을 name으로 함께 보낸다.
+- 없고, 같은 이메일의 기존 사용자가 있으며 제공자가 이메일 인증을 보장하면(email_verified) 기존 계정에 연결 후 로그인. 보장하지 않으면 409 EMAIL_DUPLICATE
+- 둘 다 없으면 result=SIGNUP_REQUIRED + 10분짜리 signupToken (약관 동의·이름 입력 화면으로). 이메일이 없거나 인증되지 않은 토큰은 401 SOCIAL_TOKEN_INVALID 애플은 이름을 첫 인증 때만 앱에 주므로, 앱이 받은 이름을 name으로 함께 보낸다 (가입 화면 기본값).
+- 미승인 계정도 LOGGED_IN (승인 대기 화면으로, 아이디 로그인과 같음). 같은 IP 분당 20회.
 
 ##### Types
 ```
@@ -452,6 +474,49 @@ MeResponse {
   "createdAt": string(datetime),
 }
 ```
+
+---
+
+#### appleSignInCallback
+
+`POST /api/v1/auth/apple/callback`
+
+Android 애플 로그인 결과를 앱으로 전달 (애플이 호출, 303)
+
+- **Auth**: NONE
+- **Client**: APP
+- **Requirements**: SVR-001
+
+##### URL Params
+None
+
+##### Query Strings
+None
+
+##### Body
+`application/x-www-form-urlencoded`
+```json
+{
+  "code": string,  // optional
+  "id_token": string,  // optional
+  "state": string,  // optional
+  "user": string,  // optional
+  "error": string,  // optional
+}
+```
+
+##### Success Response
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+
+##### Memo
+- Android에는 애플 로그인이 없어 앱(sign_in_with_apple)이 애플 웹 로그인을 연다. 애플은 로그인 결과를 이 주소로 form_post하고, 서버는 받은 값(code, id_token, state, user, error만)을 그대로 붙여 앱 주소로 303 보낸다:
+- `intent://callback?{받은 값}#Intent;package={앱 패키지};scheme=signinwithapple;end`.
+- 앱은 받은 id_token으로 POST /auth/social/{provider}(provider=apple)를 부른다 (aud는 Services ID). 서버는 이 단계에서 토큰을 확인·저장하지 않는다.
+- 애플 개발자 계정의 Services ID Return URL에 이 주소(https://{도메인}/api/v1/auth/apple/callback)를 등록한다.
+- JSON이 아닌 요청·응답을 쓰는 유일한 API (애플이 정한 형식).
 
 ---
 
@@ -856,7 +921,7 @@ None
 
 `DELETE /api/v1/users/me`
 
-회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)
+회원 탈퇴 (비밀번호 또는 소셜 ID 토큰으로 본인 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)
 
 - **Auth**: LOGIN
 - **Client**: APP, WEB
@@ -871,7 +936,8 @@ None
 ##### Body
 ```json
 {
-  "password": string,  // max 64
+  "password": string,  // optional, max 64
+  "idToken": string,  // optional, max 8192
 }
 ```
 
@@ -882,16 +948,17 @@ None
 | Status | Code | 설명 |
 | --- | --- | --- |
 | 400 | CURRENT_PASSWORD_MISMATCH | 현재 비밀번호가 일치하지 않습니다 (불일치) |
-| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (필수 항목입니다) |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 (필수 항목입니다 / 본인 확인 실패) |
 | 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
 | 403 | ACCOUNT_REJECTED | 가입이 반려된 계정입니다 |
 | 409 | LAST_ADMIN | 승인된 관리자가 한 명도 남지 않게 됩니다. 다른 관리자를 먼저 지정해 주세요 |
-| 409 | NO_LOCAL_ACCOUNT | 소셜 로그인으로 가입한 계정입니다 |
 | 423 | ACCOUNT_LOCKED | 로그인 시도가 많아 잠시 잠겼습니다 |
 
 ##### Memo
 - 미승인 사용자도 호출 가능 (가입 신청 취소). 반려된 사용자는 403 ACCOUNT_REJECTED.
-- 비밀번호로 본인을 다시 확인한다. 틀리면 400 CURRENT_PASSWORD_MISMATCH이고 로그인 실패 횟수에 합산한다 (5번째로 틀린 응답부터 423, 10분 잠금).
+- 본인을 다시 확인한다.
+- 아이디 계정(소셜을 연결했어도): password 필수. 틀리면 400 CURRENT_PASSWORD_MISMATCH이고 로그인 실패 횟수에 합산한다 (5번째로 틀린 응답부터 423, 10분 잠금)
+- 소셜로만 가입한 계정: idToken 필수 (앱·웹이 구글·애플 로그인을 다시 해서 받은 ID 토큰). 서명·만료·대상을 확인하고 내 계정에 연결된 소셜 계정이어야 한다. 아니면 400 INVALID_INPUT (fields idToken)
 - 승인된 관리자가 본인 한 명뿐이면 409 LAST_ADMIN (운영자가 없어지지 않게).
 - 한 트랜잭션으로:
 - 1. 내 프로젝트의 완료되지 않은 책은 삭제 표시하고 대기·진행 중 작업을 CANCELED로. 완료(COMPLETED)된 책은 도서관 자산이라 남기고 관리자가 계속 볼 수 있다. 남은 책이 없는 프로젝트는 삭제 표시 2. 계정을 익명으로: 이름 '탈퇴한 사용자', 이메일 withdrawn-{id}@deleted.invalid, 소속 null, withdrawn_at 기록. 보낸 메일 기록(notification_logs)의 내 주소도 같은 익명 주소로 3. 로그인 수단(아이디·비밀번호, 소셜 연결)과 인증 코드 기록을 지우고 리프레시 토큰을 전부 폐기
@@ -1023,6 +1090,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1101,6 +1169,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1183,6 +1252,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1272,6 +1342,7 @@ None
   "author": string,  // optional, max 255
   "publisher": string,  // optional, max 255
   "isbn": string,  // optional, max 20
+  "publishYear": number,  // optional, 1000-2100
 }
 ```
 
@@ -1284,6 +1355,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1395,6 +1467,7 @@ BookSummary {
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1447,6 +1520,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1537,6 +1611,7 @@ None
   "author": string | null,  // optional, max 255
   "publisher": string | null,  // optional, max 255
   "isbn": string | null,  // optional, max 20
+  "publishYear": number | null,  // optional, 1000-2100
 }
 ```
 
@@ -1549,6 +1624,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -1702,6 +1778,51 @@ None
 
 ---
 
+#### moveBooks
+
+`POST /api/v1/projects/{projectId}/books/move`
+
+책을 다른 프로젝트로 옮기기 (여러 권 한 번에, 전부 또는 하나도 안 옮김)
+
+- **Auth**: PRODUCER
+- **Client**: WEB
+- **Requirements**: SVR-006, WEB-003
+
+##### URL Params
+- `projectId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "bookIds": number[],
+}
+```
+
+##### Success Response
+**204** 옮김 완료
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+
+##### Memo
+- 주인만. 옮길 책과 받을 프로젝트(경로의 projectId)가 모두 요청한 사람의 것이어야 한다 (아니면 403 FORBIDDEN).
+- 책의 진행 상태와 관계없이 옮길 수 있다. 페이지·작업·메타데이터·완성 파일은 책에 붙어 있어 그대로 따라간다.
+- 전부 옮기거나 하나도 옮기지 않는다. 받을 프로젝트가 없거나 삭제됐으면 404 PROJECT_NOT_FOUND, 옮길 책 중 하나라도 없거나 삭제됐으면 404 BOOK_NOT_FOUND.
+- 이미 받을 프로젝트에 있는 책은 그대로 둔다 (오류 아님). 책이 빠진 프로젝트는 0권이 돼도 남는다.
+- 잠금: 관련 프로젝트 행을 id 순으로 → 책 행을 id 순으로 (동시 요청끼리 엇갈리지 않게).
+- 되돌리기는 원래 프로젝트를 경로에 넣어 같은 API를 다시 부른다.
+
+---
+
 ### 페이지
 
 #### uploadPage
@@ -1727,10 +1848,28 @@ None
   "seq": number,  // capture order
   "captureMode": "SINGLE" | "DOUBLE",
   "image": file,
+  "clientRef": string,  // optional, max 64
 }
 ```
 
 ##### Success Response
+**200** 같은 clientRef로 이미 저장된 사진 (다시 저장하지 않음)
+```json
+{
+  "id": number,
+  "seq": number,  // capture order
+  "status": PageStatus,
+  "reviewResult": "O" | "X_PHOTO" | "X_TEXT" | null,
+  "detectedPageNo": string | null,  // printed page number
+  "proofSkipped": boolean,
+  "imageVersion": number,
+  "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
+  "thumbUrl": string(url),  // presigned, 5 min
+  "processing": PageJob | null,  // job in progress or last failed
+  "updatedAt": string(datetime),
+}
+```
 **201** 업로드 완료 (OCR 대기)
 ```json
 {
@@ -1742,6 +1881,7 @@ None
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),
@@ -1765,6 +1905,10 @@ None
 - S3 저장이나 DB 저장이 실패하면 페이지와 작업을 만들지 않는다 (재시도 가능).
 - 같은 순번이 이미 있으면 409 SEQ_DUPLICATE + 이미 있는 페이지 정보. 앱은 재전송한 사진이 이미 저장된 것인지 이 정보로 판단한다 (업로드 재시도 시 중복 방지).
 - 2쪽 촬영(DOUBLE)은 앱이 잘라서 순번을 이어 두 번 보낸다 (페이지 2개).
+- 응답을 못 받았을 때를 위한 clientRef (선택, 2026-12-02): 앱이 사진마다 고유 ID(UUID 권장)를 만들어 보내면 사진과 함께 저장한다.
+- 같은 사람이 같은 ID로 다시 보내면 새로 저장하지 않고 200 + 저장된 페이지(지금 상태)를 돌려준다 (이때는 순번·단계 검사도 하지 않음).
+- 사진을 다시 보내지 않고 확인하려면 페이지 목록에서 clientRef로 찾는다 (없으면 저장되지 않은 것).
+- 같은 ID가 다른 책의 사진이면 409 INVALID_STATE (fields: clientRef).
 
 ##### Types
 ```
@@ -1849,6 +1993,7 @@ PageSummary {
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),
@@ -1908,6 +2053,7 @@ None
   "processing": PageJob | null,  // job in progress or last failed
   "prevPageId": number | null,  // previous page by seq
   "nextPageId": number | null,  // next page by seq
+  "wordConfidences": WordConfidence[],
   "updatedAt": string(datetime),
 }
 ```
@@ -1923,6 +2069,9 @@ None
 - 주인, 관리자. 항상 현재 사진 기준의 최신 결과를 준다 (SVR-009). 재촬영 전 사진의 텍스트는 이력 API로만 보인다.
 - 결과가 아직 없으면 해당 텍스트는 null이고 processing에 작업 상태(대기·진행 중·실패)가 담긴다 (SVR-009 결과 미생성 시 처리 상태 안내).
 - prevPageId·nextPageId로 검수 화면에서 앞뒤 페이지로 바로 이동 (WEB-009).
+- wordConfidences: OCR이 확신하지 못한 낱말을 표시하기 위한 낱말별 신뢰도. 현재 사진의 OCR 결과가 남긴 낱말 신뢰도를 latestText 위치로 옮겨 준다 (2026-12-02 추가).
+- OCR 원문과 latestText를 글자 단위로 비교해 글자가 그대로 남은 낱말만 담고, 교열·사람 수정으로 바뀐 낱말은 뺀다 (고친 글자에는 신뢰도가 없음).
+- 낮음·보통 같은 표시 기준은 화면이 정한다 (웹: 0.70 미만 낮음, 0.70~0.90 보통). OCR 결과가 아직 없거나 낱말 정보가 없으면 [].
 
 ##### Types
 ```
@@ -1941,6 +2090,7 @@ PageImage {
   "captureMode": "SINGLE" | "DOUBLE",
   "uploadedBy": { "id": number, "name": string },
   "uploadedAt": string(datetime),
+  "clientRef": string | null,
 }
 
 TextVersion {
@@ -1957,6 +2107,12 @@ PageJob {
   "type": "OCR" | "PROOFREAD",
   "status": "PENDING" | "RUNNING" | "FAILED",
   "lastError": string | null,
+}
+
+WordConfidence {
+  "start": number,
+  "end": number,
+  "confidence": number,  // 0-1
 }
 ```
 
@@ -1984,6 +2140,7 @@ None
 {
   "captureMode": "SINGLE" | "DOUBLE",
   "image": file,
+  "clientRef": string,  // optional, max 64
 }
 ```
 
@@ -1999,6 +2156,7 @@ None
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),
@@ -2019,6 +2177,126 @@ None
 - 새 사진을 S3에 먼저 저장한 뒤, 한 트랜잭션으로: 이 페이지의 진행 중 작업 CANCELED → 사진 v(n+1) 추가 → 현재 사진 교체 → 상태 UPLOADED, 판정·판정자·쪽번호·교열 건너뜀 초기화 → OCR 작업 등록 (SVR-010).
 - 저장이 실패하면 기존 사진과 결과가 그대로 남는다 (APP-008 취소·업로드 실패 시 기존 이미지 유지).
 - 이전 사진과 그 텍스트는 지우지 않고 이력으로 남는다. 재촬영 요청(RETAKE_REQUESTED)은 이 단계에서 해제된다.
+- 앱의 사진 잘라내기도 이 API로 보낸다 (자른 사진이 새 버전).
+- clientRef (선택): 같은 사람이 같은 ID로 다시 보내면 새 버전을 만들지 않고 200 + 지금 페이지를 돌려준다 (이때는 단계 검사도 하지 않음). 같은 ID가 다른 페이지의 사진이면 409 INVALID_STATE (fields: clientRef).
+
+##### Types
+```
+PageStatus =
+  | "UPLOADED"
+  | "OCR_DONE"
+  | "PROOF_DONE"
+  | "VERIFIED"
+  | "RETAKE_REQUESTED"
+  | "CORRECTION_PENDING"
+
+PageJob {
+  "type": "OCR" | "PROOFREAD",
+  "status": "PENDING" | "RUNNING" | "FAILED",
+  "lastError": string | null,
+}
+```
+
+---
+
+#### deletePage
+
+`DELETE /api/v1/pages/{pageId}`
+
+사진 삭제 (실제 삭제, 뒤 순번 당김, 촬영 단계만)
+
+- **Auth**: PRODUCER
+- **Client**: APP
+- **Requirements**: SVR-010, APP-007
+
+##### URL Params
+- `pageId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**204** 삭제 완료
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
+
+##### Memo
+- 주인만. 책이 CAPTURING일 때만 (그 외 409 INVALID_STATE). 페이지 상태와 관계없이 지울 수 있다.
+- 실제로 지운다 (페이지, 모든 버전의 사진·텍스트, 이 페이지의 작업 기록). 촬영 단계에서 잘못 찍은 사진을 없애는 용도라 이력을 남기지 않는다. 처리 중이던 작업의 결과는 반영되지 않는다.
+- 같은 트랜잭션에서 뒤 순번을 하나씩 당겨 순번이 빈칸 없이 이어지게 한다 (검증 완료의 빠진 순번 검사에 걸리지 않게).
+- S3 파일(모든 버전의 원본·썸네일)은 커밋 후에 지운다. 파일을 지우지 못해도 응답은 성공이다.
+- 순번이 바뀌므로 앱은 이 책의 업로드 대기열이 비어 있을 때만 지우고, 지운 뒤 페이지 목록을 updatedSince 없이 다시 불러온다 (변경분 조회에는 지운 페이지가 나오지 않음).
+
+---
+
+#### movePage
+
+`POST /api/v1/pages/{pageId}/move`
+
+사진을 다른 책 맨 뒤로 옮기기 (원래 책 순번 당김, 촬영 단계만)
+
+- **Auth**: PRODUCER
+- **Client**: APP
+- **Requirements**: SVR-010, APP-007
+
+##### URL Params
+- `pageId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "targetBookId": number,
+}
+```
+
+##### Success Response
+**200** 옮긴 페이지 (seq는 받을 책에서의 새 순번)
+```json
+{
+  "id": number,
+  "seq": number,  // capture order
+  "status": PageStatus,
+  "reviewResult": "O" | "X_PHOTO" | "X_TEXT" | null,
+  "detectedPageNo": string | null,  // printed page number
+  "proofSkipped": boolean,
+  "imageVersion": number,
+  "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
+  "thumbUrl": string(url),  // presigned, 5 min
+  "processing": PageJob | null,  // job in progress or last failed
+  "updatedAt": string(datetime),
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
+
+##### Memo
+- 주인만. 원래 책과 받을 책(targetBookId)이 모두 요청한 사람의 책이고 둘 다 CAPTURING일 때만 (그 외 409 INVALID_STATE). 같은 책이면 400.
+- 받을 책의 맨 뒤(마지막 순번 + 1, 비어 있으면 1)로 옮기고, 원래 책의 뒤 순번은 하나씩 당긴다. 한 트랜잭션.
+- 페이지 상태·판정·사진·텍스트 이력은 그대로 따라간다. S3 파일은 옮기지 않는다 (DB에 저장된 키 그대로).
+- 이 페이지의 대기·진행 중 작업(OCR·교열)은 취소하고 같은 작업을 받을 책으로 다시 등록한다. 끝난 작업 기록도 받을 책으로 옮긴다.
+- 잠금: 두 책의 프로젝트 행 id 순 → 책 행 id 순 → 페이지 → 작업.
+- 순번이 바뀌므로 앱은 두 책의 업로드 대기열이 비어 있을 때만 옮기고, 옮긴 뒤 두 책의 페이지 목록을 updatedSince 없이 다시 불러온다.
 
 ##### Types
 ```
@@ -2085,7 +2363,8 @@ None
 
 ##### Memo
 - 주인만. 책이 CAPTURING일 때만.
-- 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경). 그 외(OCR·교열 진행 중, 재촬영 대기, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+- 판정할 수 있는 페이지 상태: PROOF_DONE(검수 대기), VERIFIED(판정 변경), RETAKE_REQUESTED(재촬영 대기). 그 외(OCR·교열 진행 중, 정정 대기)는 409 REVIEW_NOT_READY (SVR-011 교열이 끝나지 않은 페이지는 판정 불가).
+- 재촬영 대기에서 O 또는 X_TEXT를 보내면 재촬영 요청이 풀린다 (잘못 누른 요청 되돌리기, 새 사진 없이 지금 텍스트로 판정. 앱 재촬영 목록에서 빠짐). 2026-12-02 추가.
 - O → VERIFIED, X_PHOTO → RETAKE_REQUESTED (앱 재촬영 목록에 나타남), X_TEXT → CORRECTION_PENDING (SVR-011).
 - 판정자·시각 기록, 응답에 갱신된 진행률 포함.
 
@@ -2100,6 +2379,7 @@ PageSummary {
   "proofSkipped": boolean,
   "imageVersion": number,
   "captureMode": "SINGLE" | "DOUBLE",
+  "clientRef": string | null,
   "thumbUrl": string(url),  // presigned, 5 min
   "processing": PageJob | null,  // job in progress or last failed
   "updatedAt": string(datetime),
@@ -2589,6 +2869,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -2685,6 +2966,7 @@ None
   "title": string,
   "author": string | null,
   "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
   "coverUrl": string(url) | null,  // presigned, 5 min
   "status": BookStatus,
   "progress": Progress,
@@ -2795,6 +3077,211 @@ None
 - 주인, 관리자. 책이 COMPLETED일 때만 (그 외 409 NOT_COMPLETED, SVR-016 미승인 도서 안내).
 - 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고, 다운로드 기록(export_logs)을 남긴다.
 - 파일이 없으면 404 BOOK_FILE_NOT_FOUND (SVR-016 파일 없음 안내).
+
+---
+
+### 도서 검색
+
+#### searchCatalogBooks
+
+`GET /api/v1/catalog/books`
+
+도서 정보 검색 (국립중앙도서관 ISBN 서지정보, 제목·ISBN)
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-007
+
+##### URL Params
+None
+
+##### Query Strings
+- `title`: string
+- `isbn`: string
+- `author`: string
+- `publisher`: string
+- `page`: number (default 0)
+- `size`: number (default 10)
+
+##### Body
+None
+
+##### Success Response
+**200** 검색 결과
+```json
+{
+  "items": CatalogBook[],
+  "page": number,
+  "size": number,
+  "totalCount": number,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 502 | CATALOG_API_ERROR | 도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요 |
+| 503 | CATALOG_NOT_CONFIGURED | 도서 검색을 사용할 수 없습니다. 직접 입력해 주세요 |
+| 504 | CATALOG_API_TIMEOUT | 도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요 |
+
+##### Memo
+- 승인된 사용자. 책 추가 화면에서 제목이나 ISBN으로 찾아 도서 정보를 채우는 데 쓴다. 결과는 서버에 저장하지 않는다.
+- title과 isbn 중 하나는 꼭 보낸다 (둘 다 없으면 400). author·publisher는 추가 조건. 종이책만 찾는다.
+- ISBN 검색은 외부 API가 앞부분 일치로 찾는다. 정확히 같은 한 권만 필요하면 상세 API를 쓴다.
+- 결과가 없으면 404가 아니라 200 + items: [].
+- 필드 이름은 책 추가 요청과 같다 (title, author, publisher, isbn). 고른 결과를 그대로 책 추가에 넣을 수 있다.
+- publishDate·publishYear는 출판 예정일 기준이라 실제와 다를 수 있다. 오래된 책은 null이 많다.
+- 외부 API 키가 서버에 없으면 503 CATALOG_NOT_CONFIGURED, 외부 오류는 502 CATALOG_API_ERROR, 응답이 5초 넘게 없으면 504 CATALOG_API_TIMEOUT. 앱·웹은 이때 손으로 입력하게 안내한다.
+
+##### Types
+```
+CatalogBook {
+  "isbn": string | null,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "publishYear": number | null,
+  "publishDate": string(date) | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "totalPages": number | null,
+  "edition": string | null,
+  "volume": string | null,
+  "seriesTitle": string | null,
+  "seriesNo": string | null,
+  "setIsbn": string | null,
+  "setExpression": string | null,
+}
+```
+
+---
+
+#### getCatalogBook
+
+`GET /api/v1/catalog/books/{isbn}`
+
+도서 정보 상세 (ISBN 한 권, 목차 포함)
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-007
+
+##### URL Params
+- `isbn`: string
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**200** 도서 정보
+```json
+{
+  "isbn": string | null,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "publishYear": number | null,
+  "publishDate": string(date) | null,
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "totalPages": number | null,
+  "edition": string | null,
+  "volume": string | null,
+  "seriesTitle": string | null,
+  "seriesNo": string | null,
+  "setIsbn": string | null,
+  "setExpression": string | null,
+  "tocText": string | null,
+  "tocFileUrl": string(url) | null,
+  "kdc": string | null,
+  "subject": string | null,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | CATALOG_BOOK_NOT_FOUND | 도서 정보를 찾을 수 없습니다 |
+| 502 | CATALOG_API_ERROR | 도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요 |
+| 503 | CATALOG_NOT_CONFIGURED | 도서 검색을 사용할 수 없습니다. 직접 입력해 주세요 |
+| 504 | CATALOG_API_TIMEOUT | 도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요 |
+
+##### Memo
+- 승인된 사용자. ISBN이 정확히 같은 한 권만 준다. 없으면 404 CATALOG_BOOK_NOT_FOUND.
+- 검색 결과의 필드에 목차(tocText)·분류를 더해 준다. 목차가 필요할 때만 부르면 된다.
+- 같은 ISBN은 서버가 24시간 기억해 외부 API를 다시 부르지 않는다.
+- 외부 오류 처리는 도서 정보 검색과 같다 (502·503·504).
+
+---
+
+#### searchCatalogAlternatives
+
+`GET /api/v1/catalog/alternatives`
+
+이미 있는 점자·대체자료 찾기 (중복 제작 경고)
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: APP, WEB
+- **Requirements**: SVR-006, APP-004, WEB-007
+
+##### URL Params
+None
+
+##### Query Strings
+- `isbn`: string
+- `title`: string
+- `author`: string
+
+##### Body
+None
+
+##### Success Response
+**200** 찾은 대체자료
+```json
+{
+  "items": CatalogAlternative[],
+  "totalCount": number,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 502 | CATALOG_API_ERROR | 도서 정보 서비스에 연결하지 못했습니다. 직접 입력해 주세요 |
+| 503 | CATALOG_NOT_CONFIGURED | 도서 검색을 사용할 수 없습니다. 직접 입력해 주세요 |
+| 504 | CATALOG_API_TIMEOUT | 도서 정보 서비스의 응답이 늦습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요 |
+
+##### Memo
+- 승인된 사용자. 국립중앙도서관 자료검색의 장애인자료(점자자료·장애인대체자료)에서 찾는다.
+- isbn이 있으면 ISBN으로, 없으면 title(+ author)로 찾는다. 둘 다 없으면 400.
+- 국립중앙도서관이 가진 자료만 나온다 (다른 점자도서관이 만든 책은 빠질 수 있음). 결과가 있어도 책 추가를 막지 않고 경고만 보여 준다.
+- 최대 20건. totalCount는 전체 건수.
+- 외부 오류 처리는 도서 정보 검색과 같다 (502·503·504). 이 확인이 실패해도 책 추가는 할 수 있다.
+
+##### Types
+```
+CatalogAlternative {
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "publishYear": number | null,
+  "typeName": string | null,
+  "mediaName": string | null,
+  "isbn": string | null,
+  "controlNo": string | null,
+  "detailUrl": string(url) | null,
+}
+```
 
 ---
 
@@ -3024,6 +3511,63 @@ None
 - 관리자만. 승인 대기 사용자만 (이미 처리됐으면 409). 동시에 처리해도 하나만 반영된다.
 - 반려 사유, 처리자·시각 기록, 그 사용자의 리프레시 토큰 전부 폐기 후 결과 메일 발송.
 - 반려된 사용자는 로그인할 수 없고, 이미 받은 액세스 토큰으로도 모든 인증 API가 403 ACCOUNT_REJECTED.
+
+---
+
+#### revokeUserApproval
+
+`POST /api/v1/admin/users/{userId}/revoke`
+
+승인 해제 (승인 대기로 되돌림, 토큰 폐기)
+
+- **Auth**: ADMIN
+- **Client**: WEB
+- **Requirements**: SVR-005
+
+##### URL Params
+- `userId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**200** 해제 완료. approvalStatus=PENDING, role=PRODUCER, processedBy·processedAt은 이번 처리
+```json
+{
+  "id": number,
+  "name": string,
+  "email": string,
+  "org": string | null,
+  "approvalStatus": "PENDING" | "APPROVED" | "REJECTED",
+  "role": "PRODUCER" | "ADMIN" | null,
+  "loginId": string | null,
+  "socialProviders": ("GOOGLE" | "APPLE")[],
+  "processedBy": { "id": number, "name": string } | null,
+  "processedAt": string(datetime) | null,
+  "rejectReason": string | null,
+  "createdAt": string(datetime),
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | USER_NOT_FOUND | 사용자를 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (승인된 사용자만 승인 해제할 수 있습니다 / 관리자는 승인 해제할 수 없습니다. 먼저 제작 담당자로 바꿔 주세요) |
+
+##### Memo
+- 관리자만. 요청 본문 없음. 승인된(APPROVED) 제작 담당자(PRODUCER)만 대상이다.
+- 관리자(본인 포함)는 409 INVALID_STATE. 먼저 역할 변경으로 제작 담당자로 내린 뒤 해제한다 (마지막 관리자 보호는 역할 변경이 맡는다).
+- 승인 대기·반려된 사용자는 409 INVALID_STATE. 없거나 탈퇴한 사용자는 404 USER_NOT_FOUND. 대상 행을 잠그고 처리하므로 동시에 눌러도 하나만 반영되고 나머지는 409.
+- 승인 상태를 PENDING으로 바꾸고 역할(PRODUCER)과 소속은 그대로 둔다. 반려 사유는 null, 처리자·시각은 이번 관리자·시각으로 기록한다. 서버 로그에 처리자와 대상을 남긴다.
+- 그 사용자의 리프레시 토큰을 전부 폐기한다. 승인 상태는 요청마다 DB에서 읽으므로 남은 액세스 토큰으로도 다음 요청부터 403 NOT_APPROVED (승인 대기에서 허용되는 4개 API만 가능).
+- 프로젝트·책·작업은 그대로 둔다 (진행 중인 작업도 계속 돈다). 다시 승인(approveUser)하면 이어서 작업할 수 있다. 메일은 보내지 않는다.
+- 웹 가입 승인 화면의 "승인 해제"용으로 팀 합의로 추가함 (2026-12-02).
 
 ---
 

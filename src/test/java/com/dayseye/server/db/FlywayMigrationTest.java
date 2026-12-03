@@ -36,11 +36,11 @@ class FlywayMigrationTest {
     }
 
     @Test
-    void V1부터_V4까지_적용된다() {
+    void V1부터_V6까지_적용된다() {
         List<String> versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class);
 
-        assertThat(versions).containsExactly("1", "2", "3", "4");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6");
     }
 
     @Test

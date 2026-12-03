@@ -7,8 +7,8 @@ CREATE TABLE `users` (
 	`org`	VARCHAR(100)	NULL	COMMENT '소속 기관 (SVR-005)',
 	`approval_status`	VARCHAR(30)	NOT NULL	DEFAULT 'PENDING'	COMMENT '[PENDING|APPROVED|REJECTED]',
 	`role`	VARCHAR(30)	NULL	COMMENT '[PRODUCER|ADMIN] 승인 시 관리자가 지정. 미승인이면 null',
-	`processed_by`	BIGINT	NULL	COMMENT '승인 또는 반려한 관리자',
-	`processed_at`	DATETIME	NULL	COMMENT '승인 또는 반려 시각',
+	`processed_by`	BIGINT	NULL	COMMENT '마지막으로 승인·반려·승인 해제한 관리자',
+	`processed_at`	DATETIME	NULL	COMMENT '마지막 승인·반려·승인 해제 시각',
 	`reject_reason`	VARCHAR(255)	NULL,
 	`terms_agreed_at`	DATETIME	NOT NULL	COMMENT '소셜 가입도 약관 동의 단계를 거침',
 	`last_login_at`	DATETIME	NULL	COMMENT '로그인 방식과 관계없이 기록 (SVR-001)',
@@ -71,6 +71,7 @@ CREATE TABLE `books` (
 	`author`	VARCHAR(255)	NULL,
 	`publisher`	VARCHAR(255)	NULL,
 	`isbn`	VARCHAR(20)	NULL,
+	`publish_year`	INT	NULL	COMMENT '출판 연도 (V5). 도서 검색 결과로 채우고 사람이 확인·수정. API에서 1000~2100만 받음',
 	`cover_key`	VARCHAR(512)	NULL	COMMENT '표지 이미지 S3 키 (WEB-005)',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'CAPTURING'	COMMENT '[CAPTURING|METADATA_RUNNING|METADATA_REVIEW|CONVERTING|FINAL_REVIEW|COMPLETED]',
 	`final_approved_by`	BIGINT	NULL,
@@ -83,7 +84,7 @@ CREATE TABLE `books` (
 CREATE TABLE `pages` (
 	`id`	BIGINT	NOT NULL,
 	`book_id`	BIGINT	NOT NULL,
-	`seq`	INT	NOT NULL	COMMENT '촬영 순번. 재촬영해도 유지',
+	`seq`	INT	NOT NULL	COMMENT '촬영 순번. 재촬영해도 유지. 사진 이동·삭제 때는 빈칸 없이 다시 매김',
 	`current_image_id`	BIGINT	NULL	COMMENT '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움',
 	`status`	VARCHAR(30)	NOT NULL	DEFAULT 'UPLOADED'	COMMENT '[UPLOADED|OCR_DONE|PROOF_DONE|VERIFIED|RETAKE_REQUESTED|CORRECTION_PENDING]',
 	`review_result`	VARCHAR(30)	NULL	COMMENT '[O|X_PHOTO|X_TEXT] 최신 판정. 재촬영 시 초기화',
@@ -102,6 +103,7 @@ CREATE TABLE `page_images` (
 	`image_key`	VARCHAR(512)	NOT NULL,
 	`thumb_key`	VARCHAR(512)	NOT NULL,
 	`capture_mode`	VARCHAR(30)	NOT NULL	COMMENT '[SINGLE|DOUBLE] 1쪽 사진인지, 2쪽 사진을 앱이 잘라 보낸 것인지',
+	`client_ref`	VARCHAR(64)	NULL	COMMENT '앱이 사진마다 만든 고유 ID (V6, 선택). 응답을 못 받고 다시 보낼 때 중복 저장 방지',
 	`uploaded_by`	BIGINT	NOT NULL,
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
@@ -221,6 +223,7 @@ ALTER TABLE `social_accounts` ADD CONSTRAINT `UQ_social_accounts_1` UNIQUE (`pro
 ALTER TABLE `refresh_tokens` ADD CONSTRAINT `UQ_refresh_tokens_1` UNIQUE (`token_hash`);
 ALTER TABLE `pages` ADD CONSTRAINT `UQ_pages_1` UNIQUE (`book_id`, `seq`);
 ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_1` UNIQUE (`page_id`, `version`);
+ALTER TABLE `page_images` ADD CONSTRAINT `UQ_page_images_2` UNIQUE (`uploaded_by`, `client_ref`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `UQ_page_texts_1` UNIQUE (`page_id`, `version`);
 ALTER TABLE `jobs` ADD CONSTRAINT `UQ_jobs_1` UNIQUE (`active_key`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `UQ_job_attempts_1` UNIQUE (`job_id`, `attempt_no`);

@@ -5,7 +5,7 @@ oas = yaml.safe_load(open(sys.argv[2])) if len(sys.argv) > 2 else None
 
 # 명세서(요구사항명세서 v1.0)에서 서버 API가 필요한 요구사항 목록
 EXPECTED = [f'SVR-{i:03d}' for i in range(1, 22)] + [f'APP-{i:03d}' for i in range(1, 10)] + [f'WEB-{i:03d}' for i in range(1, 17)]
-PREFIXES = ['/auth', '/users', '/projects', '/books', '/pages', '/admin', '/health']
+PREFIXES = ['/auth', '/users', '/projects', '/books', '/pages', '/catalog', '/admin', '/health']
 AUTHS = {'NONE', 'LOGIN', 'APPROVED', 'PRODUCER', 'ADMIN'}
 errors, rows = [], []
 for g in ep['groups']:

@@ -120,6 +120,17 @@ public class User {
         this.role = role;
     }
 
+    /**
+     * 승인 해제 (POST /admin/users/{userId}/revoke): 승인 대기로 되돌린다. 역할·소속은 그대로, 반려 사유는 지우고 처리자·시각은 이번 처리로.
+     * 승인된 제작 담당자에게만 부른다
+     */
+    public void revokeApproval(long adminId, LocalDateTime nowUtc) {
+        this.approvalStatus = ApprovalStatus.PENDING;
+        this.rejectReason = null;
+        this.processedBy = adminId;
+        this.processedAt = nowUtc;
+    }
+
     /** 로그인 성공 시각 (로그인 방식과 관계없이 기록) */
     public void recordLogin(LocalDateTime nowUtc) {
         lastLoginAt = nowUtc;

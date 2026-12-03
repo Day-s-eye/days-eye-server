@@ -81,6 +81,36 @@ public class JobRepository {
                 """, Map.of("pageId", pageId), Long.class);
     }
 
+    /** 페이지의 대기·진행 중 작업을 잠그고 다시 등록할 때 필요한 값을 읽는다 (사진 이동. 프로젝트·책·페이지 행을 잠근 다음에) */
+    public List<ActiveJob> lockActiveJobsOfPage(long pageId) {
+        return jdbc.query("""
+                SELECT id, type, image_id, CAST(payload AS CHAR) AS payload FROM jobs
+                WHERE page_id = :pageId AND status IN ('PENDING', 'RUNNING') ORDER BY id FOR UPDATE
+                """, Map.of("pageId", pageId), (rs, i) -> new ActiveJob(rs.getLong("id"), JobType.valueOf(rs.getString("type")),
+                rs.getObject("image_id", Long.class), rs.getString("payload")));
+    }
+
+    /** 페이지의 모든 작업 기록을 다른 책으로 (사진 이동. 대기·진행 중 작업은 먼저 취소한다) */
+    public int moveJobsOfPage(long pageId, long bookId) {
+        return jdbc.update("UPDATE jobs SET book_id = :bookId WHERE page_id = :pageId",
+                Map.of("pageId", pageId, "bookId", bookId));
+    }
+
+    /** 페이지의 모든 작업을 잠근다 (사진 삭제. 프로젝트·책·페이지 행을 잠근 다음에) */
+    public List<Long> lockAllJobIdsOfPage(long pageId) {
+        return jdbc.queryForList("SELECT id FROM jobs WHERE page_id = :pageId ORDER BY id FOR UPDATE",
+                Map.of("pageId", pageId), Long.class);
+    }
+
+    /** 작업과 그 시도 이력을 실제로 지운다 (사진 삭제. 이 작업을 가리키는 page_texts를 먼저 지운 다음에) */
+    public void deleteJobs(List<Long> jobIds) {
+        if (jobIds.isEmpty()) {
+            return;
+        }
+        jdbc.update("DELETE FROM job_attempts WHERE job_id IN (:ids)", Map.of("ids", jobIds));
+        jdbc.update("DELETE FROM jobs WHERE id IN (:ids)", Map.of("ids", jobIds));
+    }
+
     /** 끝나지 않은 시도 이력을 CANCELED로 닫는다 */
     public int cancelOpenAttempts(List<Long> jobIds, LocalDateTime nowUtc) {
         return jdbc.update("""
@@ -231,5 +261,9 @@ public class JobRepository {
 
     /** 스케줄러가 다룰 작업의 대상 */
     public record JobTarget(long id, JobType type, long bookId, Long pageId, Long imageId) {
+    }
+
+    /** 다른 책으로 다시 등록할 대기·진행 중 작업 (payload는 JSON 문자열 그대로, 없으면 null) */
+    public record ActiveJob(long id, JobType type, Long imageId, String payloadJson) {
     }
 }

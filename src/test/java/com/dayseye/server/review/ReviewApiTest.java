@@ -59,8 +59,27 @@ class ReviewApiTest {
         ApiAssertions.assertError(review("O"), 409, "REVIEW_NOT_READY");
 
         worker.completeProofread(worker.claim("PROOFREAD").orElseThrow(), "교열");
+        assertThat(review("X_TEXT").statusCode()).isEqualTo(200);
+        ApiAssertions.assertError(review("O"), 409, "REVIEW_NOT_READY"); // 정정 대기는 텍스트를 고쳐야 다시 판정
+    }
+
+    @Test
+    void 재촬영_요청은_다시_판정해_되돌릴_수_있다() {
+        worker.processAllPageJobs();
         assertThat(review("X_PHOTO").statusCode()).isEqualTo(200);
-        ApiAssertions.assertError(review("O"), 409, "REVIEW_NOT_READY");
+
+        JsonNode undone = ApiClient.json(review("O"));
+
+        assertThat(undone.get("page").get("status").asString()).isEqualTo("VERIFIED");
+        assertThat(undone.get("progress").get("percent").asInt()).isEqualTo(100);
+        JsonNode retakes = ApiClient.json(api.get(TestPages.pagesPath(bookId) + "?status=RETAKE_REQUESTED", owner.accessToken()));
+        assertThat(retakes.get("items")).isEmpty();
+
+        // 글자 문제로 바꿔 판정할 수도 있다 (새 사진 없이 지금 텍스트를 고친다)
+        assertThat(review("X_PHOTO").statusCode()).isEqualTo(200);
+        assertThat(ApiClient.json(review("X_TEXT")).get("page").get("status").asString()).isEqualTo("CORRECTION_PENDING");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM jobs WHERE page_id = ? AND status IN ('PENDING','RUNNING')",
+                Integer.class, pageId)).isZero();
     }
 
     @Test

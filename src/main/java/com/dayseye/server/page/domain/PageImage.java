@@ -46,6 +46,10 @@ public class PageImage {
     @Column(name = "capture_mode", nullable = false, length = 30, updatable = false)
     private CaptureMode captureMode;
 
+    /** 앱이 사진마다 만든 참조값 (선택). 같은 사람의 같은 값은 한 번만 저장 (응답을 못 받고 다시 보낼 때 중복 방지) */
+    @Column(name = "client_ref", length = 64, updatable = false)
+    private String clientRef;
+
     @Column(name = "uploaded_by", nullable = false, updatable = false)
     private Long uploadedBy;
 
@@ -53,13 +57,14 @@ public class PageImage {
     private LocalDateTime createdAt;
 
     public static PageImage of(long pageId, int version, String imageKey, String thumbKey, CaptureMode captureMode,
-                               long uploadedBy, LocalDateTime nowUtc) {
+                               String clientRef, long uploadedBy, LocalDateTime nowUtc) {
         PageImage image = new PageImage();
         image.pageId = pageId;
         image.version = version;
         image.imageKey = imageKey;
         image.thumbKey = thumbKey;
         image.captureMode = captureMode;
+        image.clientRef = clientRef;
         image.uploadedBy = uploadedBy;
         image.createdAt = nowUtc;
         return image;

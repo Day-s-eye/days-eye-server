@@ -69,6 +69,46 @@ public class JobService {
         return cancel(jobRepository.lockActiveJobIdsOfPage(pageId), nowUtc);
     }
 
+    /**
+     * 사진 이동: 페이지의 대기·진행 중 작업을 취소하고, 이 페이지의 모든 작업 기록을 받을 책으로 옮긴 뒤,
+     * 취소한 작업을 같은 내용으로 받을 책에 다시 등록한다 (처리 중이던 워커의 결과는 버려지고 새 작업이 처음부터 처리).
+     * 프로젝트·책·페이지 행을 잠근 다음에 부른다.
+     *
+     * @return 다시 등록한 작업 수
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int moveJobsOfPage(long pageId, long targetBookId, LocalDateTime nowUtc) {
+        List<JobRepository.ActiveJob> active = jobRepository.lockActiveJobsOfPage(pageId);
+        cancel(active.stream().map(JobRepository.ActiveJob::id).toList(), nowUtc);
+        jobRepository.moveJobsOfPage(pageId, targetBookId);
+        for (JobRepository.ActiveJob job : active) {
+            try {
+                jobRepository.insert(job.type(), targetBookId, pageId, job.imageId(), job.payloadJson(), nowUtc);
+            } catch (DuplicateKeyException e) {
+                throw new BusinessException(ErrorCode.JOB_IN_PROGRESS);
+            }
+        }
+        return active.size();
+    }
+
+    /**
+     * 사진 삭제: 페이지의 모든 작업과 시도 이력을 실제로 지운다 (처리 중이던 워커의 보고는 반영될 행이 없어 버려진다).
+     * 프로젝트·책·페이지 행을 잠그고, 이 작업을 가리키는 page_texts를 지운 다음에 부른다.
+     *
+     * @return 지운 작업 수
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int deleteJobsOfPage(List<Long> lockedJobIds) {
+        jobRepository.deleteJobs(lockedJobIds);
+        return lockedJobIds.size();
+    }
+
+    /** 사진 삭제 전: 페이지의 모든 작업을 잠근다 (프로젝트·책·페이지 행을 잠근 다음에) */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Long> lockAllJobsOfPage(long pageId) {
+        return jobRepository.lockAllJobIdsOfPage(pageId);
+    }
+
     private int cancel(List<Long> jobIds, LocalDateTime nowUtc) {
         if (jobIds.isEmpty()) {
             return 0;

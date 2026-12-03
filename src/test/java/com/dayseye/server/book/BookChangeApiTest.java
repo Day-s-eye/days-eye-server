@@ -59,6 +59,17 @@ class BookChangeApiTest {
     }
 
     @Test
+    void 출판_연도를_넣고_지울_수_있다() {
+        JsonNode set = ApiClient.json(patch("{\"publishYear\":2015}", owner));
+        JsonNode cleared = ApiClient.json(patch("{\"publishYear\":null}", owner));
+
+        assertThat(set.get("publishYear").asInt()).isEqualTo(2015);
+        assertThat(cleared.get("publishYear").isNull()).isTrue();
+        assertThat(cleared.get("author").asString()).isEqualTo("앙투안");
+        assertThat(jdbc.queryForObject("SELECT publish_year FROM books WHERE id = ?", Integer.class, bookId)).isNull();
+    }
+
+    @Test
     void status를_보내면_400이고_상태는_그대로다() {
         JsonNode error = assertError(patch("{\"status\":\"COMPLETED\",\"title\":\"새 제목\"}", owner), 400, "INVALID_INPUT");
 
@@ -77,6 +88,9 @@ class BookChangeApiTest {
         assertField(patch("{\"title\":\"  \"}", owner), "title");
         assertField(patch("{\"isbn\":\"12345\"}", owner), "isbn");
         assertField(patch("{\"title\":5}", owner), "title");
+        assertField(patch("{\"publishYear\":2101}", owner), "publishYear");
+        assertField(patch("{\"publishYear\":\"2015\"}", owner), "publishYear");
+        assertField(patch("{\"publishYear\":2015.5}", owner), "publishYear");
         assertField(patch("{\"author\":\"" + "가".repeat(256) + "\"}", owner), "author");
     }
 

@@ -53,7 +53,7 @@ gsec = spec.get('security', [])
 if [s['url'] for s in spec.get('servers', [])] != ['/api/v1']: bad(1, f'servers = {spec.get("servers")}')
 # 2. 경로 규칙
 for m, p, op, _ in ops:
-    if not re.match(r'^/(auth|users|projects|books|pages|admin|health)(/|$)', p): bad(2, f'{m} {p}: 영역 접두어 아님')
+    if not re.match(r'^/(auth|users|projects|books|pages|catalog|admin|health)(/|$)', p): bad(2, f'{m} {p}: 영역 접두어 아님')
     for seg in p.strip('/').split('/'):
         if seg.startswith('{'):
             if not re.fullmatch(r'\{[a-z][A-Za-z]*\}', seg): bad(2, f'{m} {p}: 경로 변수 {seg}')
@@ -82,7 +82,7 @@ for m, p, op, _ in ops:
 # 6. 실패 응답은 ErrorResponse 계열
 for m, p, op, _ in ops:
     for st, r in op['responses'].items():
-        if str(st).startswith('2'): continue
+        if str(st)[0] in '23': continue  # 3xx(애플 결과 전달 303)는 본문 없는 이동
         c = (ref(r).get('content') or {}).get('application/json')
         if not c: bad(6, f'{m} {p} {st}: 오류 본문 없음'); continue
         sch = ref(c['schema'])
@@ -97,7 +97,7 @@ for code in spec.get('x-error-codes', {}):
 resp_schemas = set()
 def collect(s, path):
     for k, v in (s.get('properties') or {}).items():
-        if not re.fullmatch(r'[a-z][A-Za-z0-9]*', k) and not s.get('x-db-keys'): bad(8, f'{path}.{k}: camelCase 아님')
+        if not re.fullmatch(r'[a-z][A-Za-z0-9]*', k) and not s.get('x-db-keys') and not s.get('x-external-names'): bad(8, f'{path}.{k}: camelCase 아님')
         v2 = merged(v)
         if (k == 'id' or k.endswith('Id')) and not v2.get('x-not-entity-id') and not (v2.get('type') == 'integer' and v2.get('format') == 'int64'):
             bad(8, f'{path}.{k}: id인데 integer(int64) 아님')

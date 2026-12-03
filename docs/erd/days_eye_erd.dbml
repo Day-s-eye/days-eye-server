@@ -124,8 +124,8 @@ Table users {
   org varchar(100) [note: '소속 기관 (SVR-005)']
   approval_status approval_status [not null, default: 'PENDING']
   role user_role [note: '승인 시 관리자가 지정. 미승인이면 null']
-  processed_by bigint [ref: > users.id, note: '승인 또는 반려한 관리자']
-  processed_at datetime [note: '승인 또는 반려 시각']
+  processed_by bigint [ref: > users.id, note: '마지막으로 승인·반려·승인 해제한 관리자']
+  processed_at datetime [note: '마지막 승인·반려·승인 해제 시각']
   reject_reason varchar(255)
   terms_agreed_at datetime [not null, note: '소셜 가입도 약관 동의 단계를 거침']
   last_login_at datetime [note: '로그인 방식과 관계없이 기록 (SVR-001)']
@@ -219,6 +219,7 @@ Table books {
   author varchar(255)
   publisher varchar(255)
   isbn varchar(20)
+  publish_year int [note: '출판 연도 (V5). 도서 검색 결과로 채우고 사람이 확인·수정. API에서 1000~2100만 받음']
   cover_key varchar(512) [note: '표지 이미지 S3 키 (WEB-005)']
   status book_status [not null, default: 'CAPTURING']
   final_approved_by bigint [ref: > users.id]
@@ -240,7 +241,7 @@ Table books {
 Table pages {
   id bigint [pk, increment]
   book_id bigint [not null, ref: > books.id]
-  seq int [not null, note: '촬영 순번. 재촬영해도 유지']
+  seq int [not null, note: '촬영 순번. 재촬영해도 유지. 사진 이동·삭제 때는 빈칸 없이 다시 매김']
   current_image_id bigint [ref: > page_images.id, note: '지금 쓰는 사진. 업로드 트랜잭션 안에서 바로 채움']
   status page_status [not null, default: 'UPLOADED']
   review_result review_result [note: '최신 판정. 재촬영 시 초기화']
@@ -265,11 +266,13 @@ Table page_images {
   image_key varchar(512) [not null]
   thumb_key varchar(512) [not null]
   capture_mode capture_mode [not null, note: '1쪽 사진인지, 2쪽 사진을 앱이 잘라 보낸 것인지']
+  client_ref varchar(64) [note: '앱이 사진마다 만든 고유 ID (V6, 선택). 응답을 못 받고 다시 보낼 때 중복 저장 방지']
   uploaded_by bigint [not null, ref: > users.id]
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
     (page_id, version) [unique]
+    (uploaded_by, client_ref) [unique, note: '같은 사람의 같은 ID는 한 번만 (NULL은 여러 개 가능)']
   }
   Note: '''
   페이지를 찍은 사진. 재촬영해도 이전 행은 남김

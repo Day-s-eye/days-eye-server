@@ -14,12 +14,14 @@ import com.dayseye.server.page.dto.PageImageInfo;
 import com.dayseye.server.page.dto.PageJob;
 import com.dayseye.server.page.dto.PageSummary;
 import com.dayseye.server.page.dto.TextVersion;
+import com.dayseye.server.page.dto.WordConfidence;
 import com.dayseye.server.page.repository.PageImageRepository;
 import com.dayseye.server.page.repository.PageRepository;
 import com.dayseye.server.page.repository.PageTextRepository;
 import com.dayseye.server.user.domain.User;
 import com.dayseye.server.user.dto.UserRef;
 import com.dayseye.server.user.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -30,11 +32,15 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 페이지·텍스트 응답 만들기. 사진은 5분짜리 presigned URL로, 텍스트 본문(md)은 S3에서 읽어 JSON에 그대로 담는다.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class PageViews {
@@ -48,10 +54,12 @@ public class PageViews {
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
     private final StorageService storage;
+    private final JsonMapper jsonMapper;
 
     public PageSummary summary(Page page, PageImage image, PageJob processing) {
         return new PageSummary(page.getId(), page.getSeq(), page.getStatus(), page.getReviewResult(), page.getDetectedPageNo(),
-                page.isProofSkipped(), image.getVersion(), image.getCaptureMode(), storage.presignGet(image.getThumbKey()).url(),
+                page.isProofSkipped(), image.getVersion(), image.getCaptureMode(), image.getClientRef(),
+                storage.presignGet(image.getThumbKey()).url(),
                 processing, UtcTime.toSeoul(page.getUpdatedAt()));
     }
 
@@ -96,16 +104,53 @@ public class PageViews {
 
         PageImageInfo imageInfo = new PageImageInfo(image.getVersion(), storage.presignGet(image.getImageKey()).url(),
                 storage.presignGet(image.getThumbKey()).url(), image.getCaptureMode(), users.get(image.getUploadedBy()),
-                UtcTime.toSeoul(image.getCreatedAt()));
+                UtcTime.toSeoul(image.getCreatedAt()), image.getClientRef());
         Long prev = pageRepository.findFirstByBookIdAndSeqLessThanOrderBySeqDesc(page.getBookId(), page.getSeq())
                 .map(Page::getId).orElse(null);
         Long next = pageRepository.findFirstByBookIdAndSeqGreaterThanOrderBySeqAsc(page.getBookId(), page.getSeq())
                 .map(Page::getId).orElse(null);
+        TextVersion ocrText = text(ocr, imageVersions, users);
+        TextVersion latestText = text(latest, imageVersions, users);
         return new PageDetail(page.getId(), page.getBookId(), page.getSeq(), page.getStatus(), page.getReviewResult(),
                 page.getReviewedBy() == null ? null : users.get(page.getReviewedBy()), UtcTime.toSeoul(page.getReviewedAt()),
                 page.getDetectedPageNo(), page.isProofSkipped(), imageInfo,
-                text(ocr, imageVersions, users), text(proof, imageVersions, users), text(latest, imageVersions, users),
-                processing(page), prev, next, UtcTime.toSeoul(page.getUpdatedAt()));
+                ocrText, text(proof, imageVersions, users), latestText,
+                processing(page), prev, next, wordConfidences(page, ocr, ocrText, latestText), UtcTime.toSeoul(page.getUpdatedAt()));
+    }
+
+    /**
+     * 낱말 신뢰도: 현재 사진의 OCR 메타(S3 json의 words: [[낱말, 신뢰도], ...])를 읽어 latestText 위치로 옮긴다.
+     * 메타가 없거나 읽지 못해도 페이지 상세는 그대로 준다 (빈 목록)
+     */
+    private List<WordConfidence> wordConfidences(Page page, PageText ocr, TextVersion ocrText, TextVersion latestText) {
+        if (ocr == null || ocr.getMetaKey() == null || latestText == null) {
+            return List.of();
+        }
+        try {
+            List<WordAlignment.Word> words = ocrWords(jsonMapper.readTree(storage.get(ocr.getMetaKey())));
+            return WordAlignment.align(ocrText.content(), words, latestText.content());
+        } catch (RuntimeException e) {
+            log.warn("낱말 신뢰도를 읽지 못함 pageId={} metaKey={}: {}", page.getId(), ocr.getMetaKey(), e.toString());
+            return List.of();
+        }
+    }
+
+    /** 워커가 남긴 형식에서 [낱말(문자열), 신뢰도(숫자)]인 것만 */
+    static List<WordAlignment.Word> ocrWords(JsonNode meta) {
+        JsonNode words = meta == null ? null : meta.get("words");
+        if (words == null || !words.isArray()) {
+            return List.of();
+        }
+        List<WordAlignment.Word> result = new ArrayList<>();
+        for (JsonNode w : words) {
+            if (w.isArray() && w.size() >= 2 && w.get(0).isString() && w.get(1).isNumber()) {
+                double confidence = w.get(1).doubleValue();
+                if (confidence >= 0 && confidence <= 1) {
+                    result.add(new WordAlignment.Word(w.get(0).asString(), confidence));
+                }
+            }
+        }
+        return result;
     }
 
     /** 텍스트 한 버전 */

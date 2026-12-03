@@ -337,6 +337,12 @@
    "maxLength": 20,
    "enum": null
   },
+  "publish_year": {
+   "type": "int",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
   "cover_key": {
    "type": "varchar(512)",
    "notNull": false,
@@ -511,6 +517,12 @@
     "SINGLE",
     "DOUBLE"
    ]
+  },
+  "client_ref": {
+   "type": "varchar(64)",
+   "notNull": false,
+   "maxLength": 64,
+   "enum": null
   },
   "uploaded_by": {
    "type": "bigint",

@@ -82,12 +82,17 @@ public class FakeWorker {
 
     /** OCR 완료: OCR 텍스트 저장 → 페이지 OCR_DONE·쪽번호 → 교열 작업 등록 → 작업 DONE (한 트랜잭션). 내 작업이 아니면 false */
     public boolean completeOcr(Claimed job, String text, String detectedPageNo) {
-        return completePageJob(job, "OCR", text, "0.9500", "OCR_DONE", detectedPageNo, true);
+        return completePageJob(job, "OCR", text, "0.9500", "OCR_DONE", detectedPageNo, true, null);
+    }
+
+    /** OCR 완료 + 메타 파일(같은 키의 .json, 예: {"words": [["낱말", 0.62], ...]}) */
+    public boolean completeOcr(Claimed job, String text, String detectedPageNo, String metaJson) {
+        return completePageJob(job, "OCR", text, "0.9500", "OCR_DONE", detectedPageNo, true, metaJson);
     }
 
     /** 교열 완료: 교열 텍스트 저장 → 페이지 PROOF_DONE → 작업 DONE */
     public boolean completeProofread(Claimed job, String text) {
-        return completePageJob(job, "PROOF", text, "0.9800", "PROOF_DONE", null, false);
+        return completePageJob(job, "PROOF", text, "0.9800", "PROOF_DONE", null, false, null);
     }
 
     /** 실패 보고: 시도 이력을 FAILED로 닫고 작업을 대기로 되돌린다 (backoffSeconds 뒤에 다시 선점 가능) */
@@ -213,24 +218,32 @@ public class FakeWorker {
     }
 
     private boolean completePageJob(Claimed job, String kind, String text, String confidence, String nextStatus,
-                                    String detectedPageNo, boolean enqueueProofread) {
+                                    String detectedPageNo, boolean enqueueProofread, String metaJson) {
         Boolean done = tx.execute(status -> {
             // 잠금 순서: pages → jobs (서버 API의 projects → books → pages → jobs와 같은 방향)
-            Map<String, Object> page = jdbc.queryForMap(
+            List<Map<String, Object>> pages = jdbc.queryForList(
                     "SELECT id, book_id, current_image_id FROM pages WHERE id = ? FOR UPDATE", job.pageId());
-            if (!lockMine(job) || !job.imageId().equals(toLong(page.get("current_image_id")))) {
-                status.setRollbackOnly();
+            if (pages.isEmpty() || !lockMine(job) || !job.imageId().equals(toLong(pages.getFirst().get("current_image_id")))) {
+                status.setRollbackOnly(); // 사진 삭제·작업 취소·재촬영
                 return false;
             }
+            long pageBookId = toLong(pages.getFirst().get("book_id")); // 사진 이동으로 작업을 받은 때와 다를 수 있다
             int version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM page_texts WHERE page_id = ?",
                     Integer.class, job.pageId());
-            String key = "books/" + job.bookId() + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
+            String key = "books/" + pageBookId + "/pages/" + job.pageId() + "/texts/v" + version + ".md";
             s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(key).contentType("text/markdown; charset=utf-8"),
                     RequestBody.fromString(text, StandardCharsets.UTF_8));
+            String metaKey = null;
+            if (metaJson != null) { // 워커와 같은 규칙: 메타는 md 키의 확장자만 .json으로
+                metaKey = key.substring(0, key.length() - 3) + ".json";
+                String k = metaKey;
+                s3.putObject(b -> b.bucket(TestcontainersConfiguration.S3_BUCKET).key(k).contentType("application/json"),
+                        RequestBody.fromString(metaJson, StandardCharsets.UTF_8));
+            }
             jdbc.update("""
-                    INSERT INTO page_texts (page_id, version, kind, image_id, md_key, confidence, job_id, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
-                    """, job.pageId(), version, kind, job.imageId(), key, new java.math.BigDecimal(confidence), job.jobId());
+                    INSERT INTO page_texts (page_id, version, kind, image_id, md_key, meta_key, confidence, job_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+                    """, job.pageId(), version, kind, job.imageId(), key, metaKey, new java.math.BigDecimal(confidence), job.jobId());
             if (detectedPageNo != null) {
                 jdbc.update("UPDATE pages SET status = ?, detected_page_no = ? WHERE id = ?", nextStatus, detectedPageNo, job.pageId());
             } else {
@@ -240,7 +253,7 @@ public class FakeWorker {
                 jdbc.update("""
                         INSERT INTO jobs (type, book_id, page_id, image_id, payload)
                         VALUES ('PROOFREAD', ?, ?, ?, JSON_OBJECT('textVersion', ?))
-                        """, job.bookId(), job.pageId(), job.imageId(), version);
+                        """, pageBookId, job.pageId(), job.imageId(), version);
             }
             jdbc.update("""
                     UPDATE job_attempts SET result = 'SUCCESS', finished_at = UTC_TIMESTAMP()

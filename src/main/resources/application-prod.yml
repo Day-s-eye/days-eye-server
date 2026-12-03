@@ -35,6 +35,17 @@ app:
     region: ${S3_REGION}
     bucket: ${S3_BUCKET}
     path-style: false
+  catalog:
+    # 국립중앙도서관 Open API 인증키. 예외로 기본값(빈 값)을 둔다: 없어도 서버는 뜨고 도서 검색 API만 503
+    nl-key: ${NL_API_KEY:}
+  social:
+    # 구글·애플 ID 토큰의 aud로 허용할 값 (쉼표로 여러 개). 없으면 시작 실패
+    google:
+      client-ids: ${GOOGLE_CLIENT_IDS}
+    apple:
+      client-ids: ${APPLE_CLIENT_IDS}
+      # Android 앱 패키지 이름 (애플 로그인 결과를 앱으로 넘기는 주소에 넣음). 예외로 비어 있어도 됨 (package 없이 보냄)
+      android-package: ${APPLE_ANDROID_PACKAGE:}
   # Flyway V2가 처음 한 번 넣는 첫 관리자
   admin-seed:
     login-id: ${ADMIN_LOGIN_ID}

@@ -4,12 +4,17 @@ import com.dayseye.server.auth.domain.SocialAccount;
 import com.dayseye.server.auth.domain.SocialProvider;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface SocialAccountRepository extends JpaRepository<SocialAccount, Long> {
+
+    Optional<SocialAccount> findByProviderAndProviderSubject(SocialProvider provider, String providerSubject);
+
+    boolean existsByUserIdAndProviderAndProviderSubject(long userId, SocialProvider provider, String providerSubject);
 
     @Query("select s.provider from SocialAccount s where s.userId = :userId")
     List<SocialProvider> findProvidersByUserId(@Param("userId") long userId);

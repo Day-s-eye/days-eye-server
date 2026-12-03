@@ -31,11 +31,14 @@ import com.dayseye.server.user.dto.UserRef;
 import com.dayseye.server.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -78,7 +81,7 @@ public class BookService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
         Book book = bookRepository.save(Book.create(project.getId(), request.title(), request.author(),
-                request.publisher(), request.isbn(), UtcTime.now(clock)));
+                request.publisher(), request.isbn(), request.publishYear(), UtcTime.now(clock)));
         log.info("책 추가 projectId={} bookId={}", project.getId(), book.getId());
         return detail(book, project);
     }
@@ -119,6 +122,9 @@ public class BookService {
         if (update.isbn() != null) {
             book.changeIsbn(update.isbn().value(), now);
         }
+        if (update.publishYear() != null) {
+            book.changePublishYear(update.publishYear().value(), now);
+        }
         return detail(book, locked.project());
     }
 
@@ -141,6 +147,56 @@ public class BookService {
         book.markDeleted(now);
         int canceled = jobService.cancelActiveJobsOfBooks(List.of(book.getId()), now);
         log.info("책 삭제 표시 bookId={} 취소한 작업={}", book.getId(), canceled);
+    }
+
+    /**
+     * 책을 다른 프로젝트로 옮기기: 주인만 (옮길 책과 받을 프로젝트 모두). 전부 옮기거나 하나도 옮기지 않는다.
+     * 잠금: 관련 프로젝트 행을 id 순으로 → 책 행을 id 순으로. 이미 받을 프로젝트에 있는 책은 그대로 둔다.
+     * 진행 상태와 관계없이 옮긴다 (페이지·작업·산출물은 책에 붙어 있음)
+     */
+    @Transactional
+    public void move(AuthUser user, long targetProjectId, List<Long> requestedBookIds) {
+        TreeSet<Long> bookIds = new TreeSet<>(requestedBookIds);
+        if (bookIds.size() != requestedBookIds.size()) {
+            throw BusinessException.withField(ErrorCode.INVALID_INPUT, "bookIds", "중복된 책이 있습니다");
+        }
+        Map<Long, Long> projectOfBook = new HashMap<>();
+        for (Object[] row : bookRepository.findProjectIdsByIds(bookIds)) {
+            projectOfBook.put((Long) row[0], (Long) row[1]);
+        }
+        TreeSet<Long> projectIds = new TreeSet<>(projectOfBook.values());
+        projectIds.add(targetProjectId);
+
+        Map<Long, Project> projects = new HashMap<>();
+        for (long projectId : projectIds) {
+            projectRepository.findActiveForUpdate(projectId).ifPresent(p -> projects.put(p.getId(), p));
+        }
+        Project target = projects.get(targetProjectId);
+        if (target == null) {
+            throw new BusinessException(ErrorCode.PROJECT_NOT_FOUND);
+        }
+        List<Book> books = new ArrayList<>();
+        for (long bookId : bookIds) {
+            Book book = bookRepository.findActiveForUpdate(bookId).orElseThrow(() -> new BusinessException(ErrorCode.BOOK_NOT_FOUND));
+            if (!projects.containsKey(book.getProjectId())) {
+                throw new BusinessException(ErrorCode.INVALID_STATE); // 잠그는 사이 다른 프로젝트로 옮겨짐
+            }
+            books.add(book);
+        }
+        boolean allOwned = projects.values().stream().allMatch(p -> p.isOwnedBy(user.userId()));
+        if (!allOwned) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+
+        LocalDateTime now = UtcTime.now(clock);
+        int moved = 0;
+        for (Book book : books) {
+            if (book.getProjectId() != targetProjectId) {
+                book.moveTo(targetProjectId, now);
+                moved++;
+            }
+        }
+        log.info("책 프로젝트 이동 projectId={} 요청={}권 옮김={}권", targetProjectId, books.size(), moved);
     }
 
     /**
@@ -169,7 +225,7 @@ public class BookService {
         Map<Long, Map<PageStatus, Integer>> counts = pageCountRepository.countByStatus(books.stream().map(Book::getId).toList());
         return books.stream()
                 .map(b -> new BookSummary(b.getId(), b.getProjectId(), b.getTitle(), b.getAuthor(), b.getPublisher(),
-                        coverUrl(b), b.getStatus(), PageCounts.of(counts.get(b.getId())).progress(),
+                        b.getPublishYear(), coverUrl(b), b.getStatus(), PageCounts.of(counts.get(b.getId())).progress(),
                         UtcTime.toSeoul(b.getCreatedAt()), UtcTime.toSeoul(b.getUpdatedAt())))
                 .toList();
     }
@@ -193,7 +249,7 @@ public class BookService {
         Map<Long, UserRef> users = userRepository.findAllById(userIds).stream()
                 .collect(Collectors.toMap(User::getId, u -> new UserRef(u.getId(), u.getName()), (x, y) -> x));
         return new BookDetail(b.getId(), project.getId(), project.getName(), b.getTitle(), b.getAuthor(), b.getPublisher(),
-                b.getIsbn(), coverUrl(b), b.getStatus(), counts.progress(), users.get(project.getOwnerId()), counts, currentJob,
+                b.getPublishYear(), b.getIsbn(), coverUrl(b), b.getStatus(), counts.progress(), users.get(project.getOwnerId()), counts, currentJob,
                 productionQueryRepository.findLatestMetadataVersion(b.getId()).orElse(null), bookFile,
                 b.getFinalApprovedBy() == null ? null : users.get(b.getFinalApprovedBy()),
                 UtcTime.toSeoul(b.getFinalApprovedAt()), UtcTime.toSeoul(b.getCreatedAt()), UtcTime.toSeoul(b.getUpdatedAt()));

@@ -102,6 +102,16 @@ public class Page {
         this.updatedAt = nowUtc;
     }
 
+    /**
+     * 다른 책으로 옮김 (사진 이동): 받을 책의 맨 뒤 순번으로. 상태·판정·사진·텍스트는 그대로.
+     * 원래 책의 순번 당기기와 작업 이동은 같은 트랜잭션에서 서비스가 한다
+     */
+    public void moveTo(long bookId, int seq, LocalDateTime nowUtc) {
+        this.bookId = bookId;
+        this.seq = seq;
+        this.updatedAt = nowUtc;
+    }
+
     /** O/X 판정. 판정할 수 있는 상태(PROOF_DONE, VERIFIED)인지는 서비스에서 먼저 확인한다 */
     public void review(ReviewResult result, long reviewerId, LocalDateTime nowUtc) {
         this.reviewResult = result;

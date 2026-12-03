@@ -9,6 +9,7 @@ groups:
       - { name: socialSignup, method: POST, path: /auth/signup/social, auth: NONE, clients: [APP, WEB], desc: '소셜 첫 가입 완료 (약관 동의·이름 입력)', reqs: [SVR-002] }
       - { name: login, method: POST, path: /auth/login, auth: NONE, clients: [APP, WEB], desc: '아이디 로그인', reqs: [SVR-001, APP-001, WEB-001] }
       - { name: socialLogin, method: POST, path: '/auth/social/{provider}', auth: NONE, clients: [APP, WEB], desc: '구글·애플 로그인 (기존 회원은 토큰, 처음이면 가입 토큰)', reqs: [SVR-001, APP-001, WEB-001] }
+      - { name: appleSignInCallback, method: POST, path: /auth/apple/callback, auth: NONE, clients: [APP], desc: 'Android 애플 로그인 결과를 앱으로 전달 (애플이 호출, 303)', reqs: [SVR-001] }
       - { name: refreshToken, method: POST, path: /auth/refresh, auth: NONE, clients: [APP, WEB], desc: '액세스 토큰 재발급', reqs: [SVR-004, WEB-001] }
       - { name: logout, method: POST, path: /auth/logout, auth: NONE, clients: [APP, WEB], desc: '로그아웃 (리프레시 토큰 폐기)', reqs: [SVR-004, APP-009, WEB-002] }
       - { name: sendEmailCode, method: POST, path: /auth/email-codes, auth: NONE, clients: [APP], desc: '계정 복구 인증 코드 메일 발송', reqs: [SVR-003, SVR-017, APP-003] }
@@ -20,7 +21,7 @@ groups:
       - { name: getMe, method: GET, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '내 정보·승인 상태 조회', reqs: [SVR-001, APP-009, WEB-001] }
       - { name: updateMe, method: PATCH, path: /users/me, auth: APPROVED, clients: [APP, WEB], desc: '내 이름 수정', reqs: [SVR-001] }
       - { name: changePassword, method: PUT, path: /users/me/password, auth: LOGIN, clients: [APP, WEB], desc: '비밀번호 변경 (모든 기기 로그아웃)', reqs: [SVR-004, APP-009] }
-      - { name: withdraw, method: DELETE, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '회원 탈퇴 (비밀번호 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)', reqs: [SVR-001] }
+      - { name: withdraw, method: DELETE, path: /users/me, auth: LOGIN, clients: [APP, WEB], desc: '회원 탈퇴 (비밀번호 또는 소셜 ID 토큰으로 본인 확인, 진행 중 책 삭제·완료 책 보존, 계정 익명화)', reqs: [SVR-001] }
 
   - name: 프로젝트
     endpoints:
@@ -38,6 +39,7 @@ groups:
       - { name: updateBook, method: PATCH, path: '/books/{bookId}', auth: PRODUCER, clients: [APP, WEB], desc: '도서 정보 수정', reqs: [SVR-006, APP-004, WEB-005] }
       - { name: deleteBook, method: DELETE, path: '/books/{bookId}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '책 삭제 (삭제 표시 방식, 완료 도서는 관리자만)', reqs: [SVR-006, WEB-008] }
       - { name: uploadBookCover, method: PUT, path: '/books/{bookId}/cover', auth: PRODUCER, clients: [WEB], desc: '표지 이미지 업로드', reqs: [WEB-005] }
+      - { name: moveBooks, method: POST, path: '/projects/{projectId}/books/move', auth: PRODUCER, clients: [WEB], desc: '책을 다른 프로젝트로 옮기기 (여러 권 한 번에, 전부 또는 하나도 안 옮김)', reqs: [SVR-006, WEB-003] }
 
   - name: 페이지
     endpoints:
@@ -45,6 +47,8 @@ groups:
       - { name: listPages, method: GET, path: '/books/{bookId}/pages', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '페이지 목록 (상태 필터, 재촬영 목록, 변경분 조회)', reqs: [SVR-008, SVR-010, APP-006, WEB-009] }
       - { name: getPage, method: GET, path: '/pages/{pageId}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '페이지 상세 (원본 URL, OCR·교열·최신 텍스트, 처리 상태)', reqs: [SVR-009, APP-007, WEB-009, WEB-010, WEB-011] }
       - { name: replacePageImage, method: PUT, path: '/pages/{pageId}/image', auth: PRODUCER, clients: [APP], desc: '재촬영 (사진 교체 → OCR 재등록)', reqs: [SVR-010, SVR-018, APP-008] }
+      - { name: deletePage, method: DELETE, path: '/pages/{pageId}', auth: PRODUCER, clients: [APP], desc: '사진 삭제 (실제 삭제, 뒤 순번 당김, 촬영 단계만)', reqs: [SVR-010, APP-007] }
+      - { name: movePage, method: POST, path: '/pages/{pageId}/move', auth: PRODUCER, clients: [APP], desc: '사진을 다른 책 맨 뒤로 옮기기 (원래 책 순번 당김, 촬영 단계만)', reqs: [SVR-010, APP-007] }
 
   - name: 검수
     endpoints:
@@ -62,6 +66,12 @@ groups:
       - { name: returnToReview, method: POST, path: '/books/{bookId}/return', auth: PRODUCER, clients: [WEB], desc: '최종 확인에서 DAISY 검수로 복귀 (주인)', reqs: [WEB-013] }
       - { name: exportBook, method: GET, path: '/books/{bookId}/export', auth: 'PRODUCER,ADMIN', clients: [WEB], desc: '완성 파일 다운로드 URL + 다운로드 기록', reqs: [SVR-016, WEB-006] }
 
+  - name: 도서 검색
+    endpoints:
+      - { name: searchCatalogBooks, method: GET, path: /catalog/books, auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '도서 정보 검색 (국립중앙도서관 ISBN 서지정보, 제목·ISBN)', reqs: [SVR-006, APP-004, WEB-007] }
+      - { name: getCatalogBook, method: GET, path: '/catalog/books/{isbn}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '도서 정보 상세 (ISBN 한 권, 목차 포함)', reqs: [SVR-006, APP-004, WEB-007] }
+      - { name: searchCatalogAlternatives, method: GET, path: /catalog/alternatives, auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '이미 있는 점자·대체자료 찾기 (중복 제작 경고)', reqs: [SVR-006, APP-004, WEB-007] }
+
   - name: 공통
     endpoints:
       - { name: healthCheck, method: GET, path: /health, auth: NONE, clients: [APP, WEB], desc: '서버 상태 확인 (배포·모니터링용)', reqs: [INF-001, INF-004] }
@@ -71,6 +81,7 @@ groups:
       - { name: listUsersForApproval, method: GET, path: /admin/users, auth: ADMIN, clients: [WEB], desc: '사용자 목록 (승인 상태·역할 필터)', reqs: [SVR-005, WEB-014] }
       - { name: approveUser, method: POST, path: '/admin/users/{userId}/approve', auth: ADMIN, clients: [WEB], desc: '가입 승인 (역할·소속 지정, 결과 메일)', reqs: [SVR-005, SVR-017, WEB-014] }
       - { name: rejectUser, method: POST, path: '/admin/users/{userId}/reject', auth: ADMIN, clients: [WEB], desc: '가입 반려 (사유, 결과 메일)', reqs: [SVR-005, SVR-017, WEB-014] }
+      - { name: revokeUserApproval, method: POST, path: '/admin/users/{userId}/revoke', auth: ADMIN, clients: [WEB], desc: '승인 해제 (승인 대기로 되돌림, 토큰 폐기)', reqs: [SVR-005] }
       - { name: changeUserRole, method: PUT, path: '/admin/users/{userId}/role', auth: ADMIN, clients: [WEB], desc: '역할 변경 (관리자 지정·해제, 마지막 관리자 보호)', reqs: [SVR-005] }
       - { name: listJobs, method: GET, path: /admin/jobs, auth: ADMIN, clients: [WEB], desc: '작업 목록 (실패 필터, 시도 이력)', reqs: [SVR-020, INF-004, WEB-015] }
       - { name: retryJob, method: POST, path: '/admin/jobs/{jobId}/retry', auth: ADMIN, clients: [WEB], desc: '실패 작업 재처리', reqs: [SVR-020, WEB-015] }

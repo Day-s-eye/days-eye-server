@@ -1,5 +1,7 @@
 package com.dayseye.server;
 
+import com.dayseye.server.support.FakeIdentityProvider;
+import com.dayseye.server.support.FakeNationalLibrary;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -49,6 +51,19 @@ public class TestcontainersConfiguration {
             registry.add("app.mail.retry-backoff", () -> "10ms");
             // 복구 스케줄러가 테스트 도중 끼어들지 않도록 끄고, 테스트에서 recoverOnce()를 직접 부른다
             registry.add("app.jobs.recovery-enabled", () -> "false");
+            // 국립중앙도서관 API는 가짜 서버로 (실제 키·네트워크 없이). 시간 초과 검사가 빨리 끝나게 응답 제한 1초
+            registry.add("app.catalog.nl-key", () -> "test-key");
+            registry.add("app.catalog.seoji-url", () -> FakeNationalLibrary.instance().url("/seoji"));
+            registry.add("app.catalog.search-url", () -> FakeNationalLibrary.instance().url("/search"));
+            registry.add("app.catalog.read-timeout", () -> "1s");
+            // 구글·애플 공개키는 가짜 서버로. 키 교체 시험을 위해 다시 받기 간격 0
+            FakeIdentityProvider idp = FakeIdentityProvider.instance();
+            registry.add("app.social.google.client-ids", () -> FakeIdentityProvider.GOOGLE_WEB + "," + FakeIdentityProvider.GOOGLE_IOS);
+            registry.add("app.social.google.jwks-url", () -> idp.url("/google/keys"));
+            registry.add("app.social.apple.client-ids", () -> FakeIdentityProvider.APPLE_BUNDLE + "," + FakeIdentityProvider.APPLE_SERVICES);
+            registry.add("app.social.apple.jwks-url", () -> idp.url("/apple/keys"));
+            registry.add("app.social.apple.android-package", () -> FakeIdentityProvider.ANDROID_PACKAGE);
+            registry.add("app.social.keys-min-refresh", () -> "0s");
         };
     }
 }
