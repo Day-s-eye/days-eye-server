@@ -71,6 +71,11 @@ class WebHandoffApiTest {
         assertThat(second.get("checked").asBoolean()).isTrue();
         assertThat(second.get("checkedBy").get("id").asLong()).isEqualTo(owner.userId());
         assertThat(second.get("metadataVersion").asInt()).isEqualTo(1);
+        // 응답은 서울 시간, DB에는 UTC (공통 규칙 4)
+        assertThat(second.get("checkedAt").asString()).endsWith("+09:00");
+        assertThat(jdbc.queryForObject("""
+                SELECT ABS(TIMESTAMPDIFF(SECOND, checked_at, UTC_TIMESTAMP())) FROM page_structure_reviews WHERE page_id = ?
+                """, Long.class, pages[1])).isLessThan(120L);
 
         JsonNode list = ApiClient.json(api.get(base + "/structure-reviews", admin.accessToken())).get("items");
         assertThat(list).hasSize(2);
@@ -188,6 +193,9 @@ class WebHandoffApiTest {
         Map<String, Object> file = jdbc.queryForMap("SELECT approved_by, approved_at FROM book_files WHERE book_id = ?", bookId);
         assertThat(((Number) file.get("approved_by")).longValue()).isEqualTo(owner.userId());
         assertThat(file.get("approved_at")).isNotNull();
+        assertThat(jdbc.queryForObject("""
+                SELECT ABS(TIMESTAMPDIFF(SECOND, approved_at, UTC_TIMESTAMP())) FROM book_files WHERE book_id = ?
+                """, Long.class, bookId)).isLessThan(120L);   // UTC로 저장
 
         ApiAssertions.assertFieldError(post(owner, "/reopen", Map.of("reason", " ")), "INVALID_INPUT", "reason");
         ApiAssertions.assertError(post(admin, "/reopen", Map.of("reason", "오탈자")), 403, "FORBIDDEN");
