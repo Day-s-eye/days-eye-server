@@ -13,6 +13,7 @@ import com.dayseye.server.page.dto.PageDetail;
 import com.dayseye.server.page.dto.PageImageInfo;
 import com.dayseye.server.page.dto.PageJob;
 import com.dayseye.server.page.dto.PageSummary;
+import com.dayseye.server.page.dto.TextMark;
 import com.dayseye.server.page.dto.TextVersion;
 import com.dayseye.server.page.dto.WordConfidence;
 import com.dayseye.server.page.repository.PageImageRepository;
@@ -110,11 +111,14 @@ public class PageViews {
         Long next = pageRepository.findFirstByBookIdAndSeqGreaterThanOrderBySeqAsc(page.getBookId(), page.getSeq())
                 .map(Page::getId).orElse(null);
         TextVersion ocrText = text(ocr, imageVersions, users);
-        TextVersion latestText = text(latest, imageVersions, users);
+        TextVersion proofText = text(proof, imageVersions, users);
+        // 교열 뒤 사람이 고치지 않았으면 최신 = 교열 결과라 S3를 다시 읽지 않는다
+        TextVersion latestText = latest != null && proof != null && latest.getId().equals(proof.getId())
+                ? proofText : text(latest, imageVersions, users);
         return new PageDetail(page.getId(), page.getBookId(), page.getSeq(), page.getStatus(), page.getReviewResult(),
                 page.getReviewedBy() == null ? null : users.get(page.getReviewedBy()), UtcTime.toSeoul(page.getReviewedAt()),
                 page.getDetectedPageNo(), page.isProofSkipped(), imageInfo,
-                ocrText, text(proof, imageVersions, users), latestText,
+                ocrText, proofText, latestText,
                 processing(page), prev, next, wordConfidences(page, ocr, ocrText, latestText), UtcTime.toSeoul(page.getUpdatedAt()));
     }
 
@@ -180,11 +184,63 @@ public class PageViews {
         if (text == null) {
             return null;
         }
-        return new TextVersion(text.getVersion(), text.getKind(), storage.getText(text.getMdKey()),
+        String content = storage.getText(text.getMdKey());
+        return new TextVersion(text.getVersion(), text.getKind(), content,
                 text.getConfidence() == null ? null : text.getConfidence().doubleValue(),
                 imageVersions.getOrDefault(text.getImageId(), 0),
                 text.getCreatedBy() == null ? null : users.get(text.getCreatedBy()),
-                UtcTime.toSeoul(text.getCreatedAt()));
+                UtcTime.toSeoul(text.getCreatedAt()), marks(text, content));
+    }
+
+    /**
+     * 교열 결과(PROOF)의 확인할 자리: 메타(S3 json의 marks: [{pos, len, kind, suggestion, char}])를 읽어 UTF-16 위치로 바꾼다.
+     * 메타가 없거나 읽지 못해도 텍스트는 그대로 준다 (빈 목록)
+     */
+    private List<TextMark> marks(PageText text, String content) {
+        if (text.getKind() != TextKind.PROOF || text.getMetaKey() == null) {
+            return List.of();
+        }
+        try {
+            return proofMarks(jsonMapper.readTree(storage.get(text.getMetaKey())), content);
+        } catch (RuntimeException e) {
+            log.warn("교열 표시를 읽지 못함 pageId={} metaKey={}: {}", text.getPageId(), text.getMetaKey(), e.toString());
+            return List.of();
+        }
+    }
+
+    /** 워커의 marks (pos·len은 코드포인트) → content 안의 UTF-16 위치. 범위를 벗어난 것은 뺀다 */
+    static List<TextMark> proofMarks(JsonNode meta, String content) {
+        JsonNode marks = meta == null ? null : meta.get("marks");
+        if (marks == null || !marks.isArray() || content == null) {
+            return List.of();
+        }
+        int codePoints = content.codePointCount(0, content.length());
+        List<TextMark> result = new ArrayList<>();
+        for (JsonNode m : marks) {
+            JsonNode pos = m.get("pos");
+            JsonNode len = m.get("len");
+            if (pos == null || !pos.isIntegralNumber() || len == null || !len.isIntegralNumber()) {
+                continue;
+            }
+            int from = pos.intValue();
+            int count = len.intValue();
+            if (from < 0 || count < 1 || from + count > codePoints) {
+                continue;
+            }
+            int start = content.offsetByCodePoints(0, from);
+            int end = content.offsetByCodePoints(start, count);
+            result.add(new TextMark(start, end - start, textOf(m.get("kind")), blankToNull(textOf(m.get("suggestion"))),
+                    content.substring(start, end)));
+        }
+        return result;
+    }
+
+    private static String textOf(JsonNode node) {
+        return node == null || !node.isString() ? null : node.asString();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
     }
 
     private static PageJob toPageJob(JobSummary job) {

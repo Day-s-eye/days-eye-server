@@ -370,13 +370,24 @@ Table job_attempts {
 }
 
 // ───────── 산출물·로그 (SVR-013~017) ─────────
+Table page_structure_reviews {
+  page_id bigint [pk, ref: - pages.id]
+  metadata_version int [not null, note: '확인할 때 본 구조 버전 (metadata_versions.version)']
+  checked_by bigint [not null, ref: > users.id]
+  checked_at datetime [not null]
+  Note: '''
+  쪽별 구조 확인 (2026-12-09). 구조 검수(METADATA_REVIEW)에서 사람이 "이 쪽 구조를 확인했다"고 표시한 기록. 쪽마다 한 줄, 확인을 풀면 행을 지움
+  구조를 저장할 때 블록이 실제로 바뀐 쪽의 행은 서버가 지움 (쪽은 n번째 page_mark = n번째 페이지)
+  '''
+}
+
 Table metadata_versions {
   id bigint [pk, increment]
   book_id bigint [not null, ref: > books.id]
   version int [not null, note: '책 안에서 1부터. 수정할 때마다 +1']
   source metadata_source [not null, note: 'RULE = 워커 생성, HUMAN = 검수자 수정본']
   base_version int [note: 'HUMAN 수정 시 기준 버전 (SVR-014 충돌 검사)']
-  s3_key varchar(512) [not null, note: '블록 단위 json']
+  s3_key varchar(512) [not null, note: '블록 단위 json (biblio, blocks, 워커가 남긴 checks)']
   job_id bigint [ref: > jobs.id, note: 'RULE일 때 만든 작업']
   created_by bigint [ref: > users.id, note: 'HUMAN일 때 고친 사람']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
@@ -398,6 +409,8 @@ Table book_files {
   format file_format [not null, note: 'HWP 또는 HWPX (형식 미정이라 컬럼으로 둠)']
   s3_key varchar(512) [not null]
   job_id bigint [ref: > jobs.id, note: '변환한 작업']
+  approved_by bigint [ref: > users.id, note: '이 파일을 최종 승인한 사람 (서버가 기록, 2026-12-09)']
+  approved_at datetime [note: '최종 승인 시각. 완료 후 다시 열어(reopen) 새 파일을 승인해도 예전 파일의 기록은 남음']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {

@@ -42,6 +42,9 @@ public interface PageRepository extends JpaRepository<Page, Long> {
     List<Page> search(@Param("bookId") long bookId, @Param("statuses") Collection<PageStatus> statuses,
                       @Param("since") LocalDateTime since);
 
+    /** 책의 모든 페이지 (순번 순). 구조 검수에서 n번째 page_mark를 n번째 페이지로 맞출 때 쓴다 */
+    List<Page> findByBookIdOrderBySeqAsc(long bookId);
+
     /** 책의 마지막 순번 (페이지가 없으면 0). 책 행을 잠근 다음에 부른다 */
     @Query("select coalesce(max(p.seq), 0) from Page p where p.bookId = :bookId")
     int maxSeq(@Param("bookId") long bookId);

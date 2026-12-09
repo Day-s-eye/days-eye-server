@@ -803,6 +803,32 @@
    "enum": null
   }
  },
+ "page_structure_reviews": {
+  "page_id": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "metadata_version": {
+   "type": "int",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "checked_by": {
+   "type": "bigint",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  },
+  "checked_at": {
+   "type": "datetime",
+   "notNull": true,
+   "maxLength": null,
+   "enum": null
+  }
+ },
  "metadata_versions": {
   "id": {
    "type": "bigint",
@@ -904,6 +930,18 @@
   },
   "job_id": {
    "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "approved_by": {
+   "type": "bigint",
+   "notNull": false,
+   "maxLength": null,
+   "enum": null
+  },
+  "approved_at": {
+   "type": "datetime",
    "notNull": false,
    "maxLength": null,
    "enum": null

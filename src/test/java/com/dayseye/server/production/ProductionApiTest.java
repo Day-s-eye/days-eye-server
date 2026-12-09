@@ -21,6 +21,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.services.s3.S3Client;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /** 제작 API: 검증 완료를 막는 조건, 메타데이터 처리 상태·입력 검사, 단계 규칙과 권한 */
 @IntegrationTest
@@ -113,12 +114,18 @@ class ProductionApiTest {
         prepareMetadataReview();
         JsonNode document = ApiClient.json(api.get(base + "/metadata", owner.accessToken())).get("document");
         String duplicated = document.toString().replace("\"b2\"", "\"b1\"");
-        String level4 = document.toString().replace("\"type\":\"page_mark\",\"level\":null", "\"type\":\"heading\",\"level\":4");
+        String level7 = document.toString().replace("\"type\":\"page_mark\",\"level\":null", "\"type\":\"heading\",\"level\":7");
+        JsonNode listTypeOnParagraph = document.deepCopy();
+        ((ObjectNode) listTypeOnParagraph.get("blocks").get(1)).put("listType", "bullet");
+        JsonNode tableWithoutRows = document.deepCopy();
+        ((ObjectNode) tableWithoutRows.get("blocks").get(1)).put("type", "table");
 
         ApiAssertions.assertFieldError(put("{\"baseVersion\":1}"), "INVALID_INPUT", "document");
         ApiAssertions.assertFieldError(put("{\"baseVersion\":1,\"document\":" + duplicated + "}"), "INVALID_INPUT", "document.blocks");
         ApiAssertions.assertFieldError(put("{\"baseVersion\":1,\"document\":" + document + ",\"memo\":1}"), "INVALID_INPUT", "memo");
-        ApiAssertions.assertError(put("{\"baseVersion\":1,\"document\":" + level4 + "}"), 400, "INVALID_INPUT");
+        ApiAssertions.assertError(put("{\"baseVersion\":1,\"document\":" + level7 + "}"), 400, "INVALID_INPUT");
+        ApiAssertions.assertFieldError(put("{\"baseVersion\":1,\"document\":" + listTypeOnParagraph + "}"), "INVALID_INPUT", "document.blocks[1]");
+        ApiAssertions.assertFieldError(put("{\"baseVersion\":1,\"document\":" + tableWithoutRows + "}"), "INVALID_INPUT", "document.blocks[1]");
         ApiAssertions.assertFieldError(put("{\"baseVersion\":0,\"document\":" + document + "}"), "INVALID_INPUT", "baseVersion");
     }
 

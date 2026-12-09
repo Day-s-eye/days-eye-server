@@ -85,6 +85,7 @@ TextVersion {
   "imageVersion": number,
   "createdBy": { "id": number, "name": string } | null,
   "createdAt": string(datetime),
+  "marks": TextMark[],
 }
 
 PageJob {
@@ -97,5 +98,13 @@ WordConfidence {
   "start": number,
   "end": number,
   "confidence": number,  // 0-1
+}
+
+TextMark {
+  "start": number,
+  "length": number,
+  "kind": string | null,
+  "suggestion": string | null,
+  "char": string,
 }
 ```

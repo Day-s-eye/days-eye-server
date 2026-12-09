@@ -95,6 +95,11 @@ public class FakeWorker {
         return completePageJob(job, "PROOF", text, "0.9800", "PROOF_DONE", null, false, null);
     }
 
+    /** 교열 완료 + 메타 파일 (예: {"marks": [{"pos": 2, "len": 1, "kind": "따옴표 짝이 안 맞음", "suggestion": "", "char": "‘"}]}) */
+    public boolean completeProofread(Claimed job, String text, String metaJson) {
+        return completePageJob(job, "PROOF", text, "0.9800", "PROOF_DONE", null, false, metaJson);
+    }
+
     /** 실패 보고: 시도 이력을 FAILED로 닫고 작업을 대기로 되돌린다 (backoffSeconds 뒤에 다시 선점 가능) */
     public boolean fail(Claimed job, String error, int backoffSeconds) {
         Boolean done = tx.execute(status -> {

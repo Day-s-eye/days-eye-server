@@ -6,10 +6,10 @@
 
 | 문서 | 내용 | 용도 |
 | --- | --- | --- |
-| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 54개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
+| `docs/api/openapi.yaml` | API 명세 (OpenAPI 3.1, 58개 엔드포인트) | **구현의 계약.** 경로, 요청·응답 스키마, 오류 코드, 처리 규칙(description)을 그대로 따른다 |
 | `docs/api/endpoints.yaml` | API별 권한·사용처(앱/웹)·요구사항 매핑 | Notion 표의 원본 |
 | `docs/api/ALL_APIS.md` | 같은 명세를 읽기 쉽게 정리한 문서 (자동 생성) | 공통 규칙·오류 코드 목록·API별 Memo를 빠르게 볼 때 |
-| `docs/erd/days_eye_erd.dbml` | ERD (16개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
+| `docs/erd/days_eye_erd.dbml` | ERD (17개 테이블). 각 테이블 Note에 Flyway에서 추가할 제약이 적혀 있음 | **DB 스키마의 기준.** 컬럼 이름·타입·enum 값을 바꾸지 않는다 |
 | `docs/infra/인프라_변경_정리.md` | 운영 환경 (EC2 docker compose, RDS, S3, CloudFront) | 설정 파일·compose 작성 시 참고 |
 | `docs/infra/배포_가이드.md`, `deploy/` | AWS 콘솔에서 만드는 순서·설정값, EC2 설치·배포·되돌리기·상태 확인 스크립트 | 운영 설정(.env 이름, CloudFront 헤더 등)을 바꾸면 가이드도 같이 고친다 |
 | `docs/review/` | 명세 검수 보고서와 처리 현황 | 5단계 이후에 정할 항목. 해당 단계 시작 전에 다시 본다 |
@@ -21,6 +21,7 @@
 | `docs/api/변경_안내_2026-12-02_승인해제_재촬영취소.md` | 승인 해제 API, 재촬영 요청 되돌리기, 삽화 생략 `value` 안내 (웹 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-02_낱말_신뢰도.md` | 쪽 상세의 OCR 낱말 신뢰도(wordConfidences)와 웹 표시 기준 (웹·AI 공유용) | 손으로 쓴 공유 문서 |
 | `docs/api/변경_안내_2026-12-03_구글_애플_로그인.md` | 구글·애플 로그인, Android 애플 결과 전달, 소셜 계정 탈퇴 안내 (앱·웹 공유용) | 손으로 쓴 공유 문서 |
+| `docs/api/변경_안내_2026-12-09.md` | 웹 요청(server-handoff) 대응: 쪽별 구조 확인, 블록 종류 추가, 구조 checks, 교열 marks, 완료 후 다시 열기, 표지 삭제 (웹·AI 공유용) | 손으로 쓴 공유 문서 |
 | `docs/worker/작업_큐_계약.md` | 서버 ↔ AI 워커 작업 큐 규칙 (선점·하트비트·완료·실패 보고 SQL, 결과 형식) | AI 팀에 공유. 작업 큐 코드를 바꾸면 같이 고친다 |
 
 명세와 코드가 다르면 **코드를 고친다.** 명세를 바꿔야 한다고 판단되면 바꾸지 말고 이유를 적어 사용자에게 묻는다.
@@ -97,6 +98,7 @@ com.dayseye.server
 | CONVERTING | METADATA_REVIEW | 스케줄러 | 변환 작업 FAILED 확정. 제작 담당자가 buildBook으로 재시도 |
 | FINAL_REVIEW | COMPLETED | API approveBook (주인) | 확인한 파일 버전이 최신일 때 |
 | FINAL_REVIEW | METADATA_REVIEW | API returnToReview (주인) | 최종 확인 중 고칠 곳 발견. 본문 없음, 메일 없음 |
+| COMPLETED | METADATA_REVIEW | API reopenBook (주인) | 완료 후 고칠 곳 발견 (2026-12-09). 이유는 로그, 메일 없음. 예전 파일·승인 기록 보존 |
 
 페이지 (`pages.status`)
 
@@ -206,6 +208,18 @@ com.dayseye.server
 - 회원 탈퇴 본인 확인: 아이디 계정은 password, 소셜로만 가입한 계정은 `idToken`(다시 로그인해 받은 토큰, 내 계정에 연결된 것만). 틀리면 400 INVALID_INPUT(fields idToken). 409 NO_LOCAL_ACCOUNT는 탈퇴에서 빠짐
 - 요청 제한: socialLogin·socialSignup도 같은 IP 분당 20회. 테스트는 `FakeIdentityProvider`(JDK HTTP 서버로 공개키 목록, 직접 서명한 토큰)
 
+## 확정된 구현 결정 (2026-12-09, 웹 요청 server-handoff 대응)
+
+웹 저장소 `docs/reference/server-handoff.md`의 7개를 모두 처리 (사용자 지시). 안내는 `docs/api/변경_안내_2026-12-09.md`, 워커는 AI 저장소 `feature/web-handoff` 브랜치
+- 쪽별 구조 확인 `POST /pages/{pageId}/structure-review {checked, metadataVersion}`·`GET /books/{bookId}/structure-reviews`: `V7`의 `page_structure_reviews`(쪽마다 한 줄, 해제하면 행 삭제). 주인만, METADATA_REVIEW에서만, 최신 구조 버전이 아니면 409 VERSION_CONFLICT. 구조 저장(PUT metadata) 때 **블록이 실제로 바뀐 쪽만** 해제 (needsCheck·editedByHuman만 바뀐 것은 제외). 쪽 나누기는 웹과 같은 규칙: n번째 page_mark = n번째 페이지(순번 순), 첫 page_mark 앞은 첫 페이지, 남는 page_mark 뒤는 마지막 페이지 (`StructureReviewService.byPage`)
+- 블록 종류 추가: `list_item`(listType bullet·number)·`quote`·`poem`·`sidebar`·`table`(`{headerRow, headerCol, rows}`, 최대 200줄·30칸)·`caption`, heading level 1~6. 종류에 맞지 않는 listType·table, table 없는 table 블록은 400 (fields `document.blocks[n]`). 변환 워커는 우선 글만 넣는다 (표는 칸을 ` | `로)
+- 구조 checks: 워커가 S3 메타데이터 json에 `checks: [{pageId, seq, kind, why, blockId}]`를 같이 저장 (DB 변경 없음, 서버 API를 부르지 않음). 서버는 `StoredMetadata`로 읽어 `MetadataResponse.checks`로 주고 seq는 지금 순번으로 채움. 사람이 저장한 새 버전에도 이어 감 (blockId가 가리키는 블록이 지워지면 뺌)
+- 교열 marks: 서버가 교열(PROOF) 메타 json의 `marks`(pos·len은 코드포인트)를 읽어 `TextVersion.marks`(UTF-16 start·length, suggestion ""는 null, 글자는 JSON `char`)로 준다. OCR·HUMAN은 `[]`. 메타가 없거나 깨져도 텍스트는 그대로 (`PageViews.proofMarks`)
+- 완료 후 다시 열기 `POST /books/{bookId}/reopen {reason}`: 주인만, COMPLETED → METADATA_REVIEW. 이유는 서버 로그(감사 테이블 없음). 승인 기록은 `book_files.approved_by·approved_at`(V7, 기존 완료 책은 최신 파일로 옮김)에 파일마다 남기고, 책의 `final_approved_*`는 마지막 승인으로 그대로 둔다. **한 번 승인된 책(`Book.hasBeenApproved`)** 은 다시 열어도 삭제는 관리자만, 주인 탈퇴 때도 남긴다. export는 **마지막으로 승인한 파일**(`approved_at`이 있는 최신 버전, 없으면 완료 책의 최신 파일)을 주므로 다시 연 동안이나 주인이 탈퇴한 뒤에도 승인본을 받을 수 있고, 새로 변환한 파일은 승인 전까지 나가지 않는다
+- 표지 삭제 `DELETE /books/{bookId}/cover`: 주인만, 완료된 책은 409, 표지가 없어도 204, S3는 커밋 뒤 삭제
+- 워커 변경(AI 저장소): metadata 완료 때 checks 저장(쪽 id), 제목·그림 가르기(웹 규칙을 `Rule_based/kinds.py`로 옮김, 짐작은 needsCheck), 새 블록 종류 변환, `OCR_FIGURE` 기본 켬(각주 모델이 돌 때만 의미, 추가 비용 없음). 골든셋 비교 시험(가설 4, 덧붙임 1)은 제목 가르기로 기대값이 바뀌므로 AI 팀이 골든 데이터로 다시 돌려야 한다
+- 테스트 도우미: 교열 메타는 `FakeWorker.completeProofread(job, text, metaJson)`, 웹 요청 통합 테스트는 `WebHandoffApiTest`
+
 ## 구현 주의 (2026-11-04 검수에서 나온 함정, `docs/review/` 참고)
 
 - 1단계: Hibernate 6.2+는 MySQL에서 `@Enumerated(STRING)`을 네이티브 ENUM으로 기대해 VARCHAR(30)이면 `validate`가 실패한다 → `@JdbcTypeCode(SqlTypes.VARCHAR)`. JSON 컬럼은 `SqlTypes.JSON`. Testcontainers(MySQL 8.4) + Flyway + validate 기동 테스트를 1단계에 넣는다. Boot 4는 Jackson 3·Hibernate 7·Spring Security 7·springdoc 3.x라 3.x 시절 자료를 그대로 쓰지 말고 버전을 확인한다. 생성 컬럼·CHECK에 쓰이는 컬럼의 외래키에는 CASCADE·SET NULL 금지, pages ↔ page_images 외래키는 ALTER로 나중에 추가
@@ -241,7 +255,7 @@ com.dayseye.server
 | 5 | 페이지·검수 API 7개 + 작업 큐 | 업로드 시 pages·page_images·jobs가 한 트랜잭션, 같은 순번 409, 타임아웃 복구 스케줄러, 임시 워커 스크립트로 한 바퀴 |
 | 6 | 제작·관리자 API 10개 | 검증 완료 조건 검사, 메타데이터 버전, 승인·내보내기, 작업 재처리 |
 
-지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료). 2026-11-27 여러 권·회원 탈퇴, 2026-12-01 설정 API(이름 수정·역할 변경), 2026-12-02 사진 이동·삭제·책 프로젝트 이동·도서 검색 3개·승인 해제, 2026-12-03 구글·애플 로그인(Android 애플 결과 전달 포함) 추가로 54개 전부 구현. 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
+지금 범위는 **1~6단계**다 (2026-11-18 사용자가 5·6단계 진행 지시, 5·6단계 구현 완료). 2026-11-27 여러 권·회원 탈퇴, 2026-12-01 설정 API(이름 수정·역할 변경), 2026-12-02 사진 이동·삭제·책 프로젝트 이동·도서 검색 3개·승인 해제, 2026-12-03 구글·애플 로그인(Android 애플 결과 전달 포함), 2026-12-09 웹 요청 대응(쪽별 구조 확인 2개·다시 열기·표지 삭제) 추가로 58개 전부 구현. 다음은 배포·AI 워커 연동·앱·웹 연동 점검.
 
 ## 각 단계에서 하는 검증
 

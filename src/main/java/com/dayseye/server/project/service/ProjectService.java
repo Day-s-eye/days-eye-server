@@ -106,7 +106,7 @@ public class ProjectService {
         if (!admin && !project.isOwnedBy(user.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
-        boolean hasCompleted = bookRepository.findActiveByProjectId(projectId).stream().anyMatch(Book::isCompleted);
+        boolean hasCompleted = bookRepository.findActiveByProjectId(projectId).stream().anyMatch(Book::hasBeenApproved);
         if (hasCompleted && !admin) {
             throw BusinessException.withField(ErrorCode.INVALID_STATE, "status", "완료된 책이 있는 프로젝트는 관리자만 삭제할 수 있습니다");
         }

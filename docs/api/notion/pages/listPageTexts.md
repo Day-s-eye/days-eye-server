@@ -47,5 +47,14 @@ TextVersion {
   "imageVersion": number,
   "createdBy": { "id": number, "name": string } | null,
   "createdAt": string(datetime),
+  "marks": TextMark[],
+}
+
+TextMark {
+  "start": number,
+  "length": number,
+  "kind": string | null,
+  "suggestion": string | null,
+  "char": string,
 }
 ```
