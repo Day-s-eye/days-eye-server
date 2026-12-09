@@ -72,7 +72,7 @@ None
 - 주인(프로젝트 주인)만. 책이 COMPLETED일 때만 (아니면 409 INVALID_STATE). 2026-12-09 추가.
 - 최종 완료한 책에서 고칠 곳을 발견했을 때 METADATA_REVIEW(구조 검수)로 되돌린다. 고친 뒤에는 다시 build → final-approve로 새 파일을 만들고 승인한다.
 - 예전 완성 파일과 그 승인 기록(book_files.approved_*)은 남는다. 책의 finalApprovedBy·finalApprovedAt은 마지막 승인 기록으로 그대로 둔다.
-- 다시 연 책도 완료했던 책이라 삭제는 관리자만, 주인이 탈퇴해도 남는다. 다시 연 동안은 내보내기(export)가 안 된다 (COMPLETED에서만).
+- 다시 연 책도 완료했던 책이라 삭제는 관리자만, 주인이 탈퇴해도 남는다. 다시 연 동안에도 내보내기(export)는 마지막으로 승인한 파일을 준다.
 - reason은 기록용 (서버 로그에 남김, 응답에는 없음). 메일 없음.
 
 ## Types

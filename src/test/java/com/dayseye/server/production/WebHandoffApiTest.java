@@ -8,6 +8,7 @@ import com.dayseye.server.TestcontainersConfiguration;
 import com.dayseye.server.support.ApiAssertions;
 import com.dayseye.server.support.ApiClient;
 import com.dayseye.server.support.FakeWorker;
+import com.dayseye.server.support.TestAccounts;
 import com.dayseye.server.support.TestPages;
 import com.dayseye.server.support.TestProjects;
 import com.dayseye.server.support.TestProjects.LoggedIn;
@@ -169,6 +170,11 @@ class WebHandoffApiTest {
         assertThat(marks.get(0).get("suggestion").isNull()).isTrue();
         assertThat(detail.get("latestText").get("marks")).hasSize(1);
         assertThat(detail.get("ocrText").get("marks")).isEmpty();
+
+        JsonNode history = ApiClient.json(api.get(TestPages.pagePath(pageId) + "/texts", owner.accessToken())).get("items");
+        assertThat(history.get(0).get("kind").asString()).isEqualTo("PROOF");
+        assertThat(history.get(0).get("marks").get(0).get("start").asInt()).isEqualTo(4);
+        assertThat(history.get(1).get("marks")).isEmpty();
     }
 
     // ───────── 완료 후 다시 열기 ─────────
@@ -189,11 +195,39 @@ class WebHandoffApiTest {
         assertThat(reopened.get("status").asString()).isEqualTo("METADATA_REVIEW");
         assertThat(reopened.get("finalApprovedBy").get("id").asLong()).isEqualTo(owner.userId());   // 마지막 승인 기록
         ApiAssertions.assertError(post(owner, "/reopen", Map.of("reason", "다시")), 409, "INVALID_STATE");
-        ApiAssertions.assertError(api.get(base + "/export", owner.accessToken()), 409, "NOT_COMPLETED");
 
-        // 완료했던 책이라 주인은 지울 수 없다 (관리자만)
+        // 고치는 동안에도 승인한 파일(v1)은 받을 수 있고, 새로 변환한 파일(v2)은 승인 전까지 주지 않는다
+        assertThat(ApiClient.json(api.get(base + "/export", admin.accessToken())).get("version").asInt()).isEqualTo(1);
+        assertThat(post(owner, "/build", null).statusCode()).isEqualTo(202);
+        worker.completeHwp(worker.claim("HWP_EXPORT").orElseThrow());
+        assertThat(ApiClient.json(api.get(base + "/export", owner.accessToken())).get("version").asInt()).isEqualTo(1);
+        assertThat(post(owner, "/final-approve", Map.of("bookFileVersion", 2)).statusCode()).isEqualTo(200);
+        assertThat(ApiClient.json(api.get(base + "/export", owner.accessToken())).get("version").asInt()).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT approved_at FROM book_files WHERE book_id = ? ORDER BY version", Object.class, bookId))
+                .doesNotContainNull().hasSize(2);   // 예전 파일의 승인 기록도 남는다
+
+        // 완료했던 책이라 주인은 책도 프로젝트도 지울 수 없다 (관리자만)
+        assertThat(post(owner, "/reopen", Map.of("reason", "한 번 더")).statusCode()).isEqualTo(200);
         ApiAssertions.assertError(api.send("DELETE", base, null, owner.accessToken()), 409, "INVALID_STATE");
+        long projectId = TestProjects.projectIdOf(jdbc, bookId);
+        ApiAssertions.assertError(api.send("DELETE", TestProjects.PROJECTS + "/" + projectId, null, owner.accessToken()),
+                409, "INVALID_STATE");
         assertThat(api.send("DELETE", base, null, admin.accessToken()).statusCode()).isEqualTo(204);
+    }
+
+    @Test
+    void 다시_연_책은_주인이_탈퇴해도_남고_승인한_파일을_받을_수_있다() {
+        twoPageMetadataReview();
+        assertThat(post(owner, "/build", null).statusCode()).isEqualTo(202);
+        worker.completeHwp(worker.claim("HWP_EXPORT").orElseThrow());
+        assertThat(post(owner, "/final-approve", Map.of("bookFileVersion", 1)).statusCode()).isEqualTo(200);
+        assertThat(post(owner, "/reopen", Map.of("reason", "오탈자")).statusCode()).isEqualTo(200);
+
+        assertThat(api.send("DELETE", "/api/v1/users/me", ApiClient.body(Map.of("password", TestAccounts.PASSWORD)),
+                owner.accessToken()).statusCode()).isEqualTo(204);
+
+        assertThat(jdbc.queryForObject("SELECT deleted_at FROM books WHERE id = ?", Object.class, bookId)).isNull();
+        assertThat(ApiClient.json(api.get(base + "/export", admin.accessToken())).get("version").asInt()).isEqualTo(1);
     }
 
     // ───────── 표지 삭제 ─────────

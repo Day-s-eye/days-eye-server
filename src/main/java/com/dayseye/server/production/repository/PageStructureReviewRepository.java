@@ -12,8 +12,8 @@ public interface PageStructureReviewRepository extends JpaRepository<PageStructu
 
     List<PageStructureReview> findByPageIdIn(Collection<Long> pageIds);
 
-    /** 구조가 바뀐 쪽의 확인을 푼다 (책 행을 잠근 다음에) */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    /** 구조가 바뀐 쪽의 확인을 푼다 (책 행을 잠근 다음에). 같은 트랜잭션의 다른 엔티티는 그대로 두려고 컨텍스트를 비우지 않는다 */
+    @Modifying(flushAutomatically = true)
     @Query("delete from PageStructureReview r where r.pageId in :pageIds")
     int deleteByPageIds(@Param("pageIds") Collection<Long> pageIds);
 }

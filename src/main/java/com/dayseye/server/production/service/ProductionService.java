@@ -37,6 +37,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -152,16 +153,18 @@ public class ProductionService {
     }
 
     /**
-     * 내보내기: 주인·관리자, COMPLETED에서만(409 NOT_COMPLETED). 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고
-     * 다운로드 기록(export_logs)을 남긴다. 파일이 없으면 404 BOOK_FILE_NOT_FOUND.
+     * 내보내기: 주인·관리자, 한 번이라도 최종 승인된 책만(409 NOT_COMPLETED). 마지막으로 승인한 완성 파일의 5분짜리 다운로드 URL을 주고
+     * 다운로드 기록(export_logs)을 남긴다. 완료 후 다시 열어 고치는 중이거나 그동안 주인이 탈퇴해도 승인한 파일은 받을 수 있다
+     * (새로 변환한 파일은 승인 전까지 주지 않음). 승인 기록이 없는 예전 완료 책은 최신 파일. 파일이 없으면 404 BOOK_FILE_NOT_FOUND.
      */
     @Transactional
     public ExportResponse exportBook(AuthUser user, long bookId) {
         Book book = access.findForViewer(user, bookId).book();
-        if (!book.isCompleted()) {
+        if (!book.hasBeenApproved()) {
             throw new BusinessException(ErrorCode.NOT_COMPLETED);
         }
-        BookFile file = bookFileRepository.findFirstByBookIdOrderByVersionDesc(bookId)
+        BookFile file = bookFileRepository.findFirstByBookIdAndApprovedAtIsNotNullOrderByVersionDesc(bookId)
+                .or(() -> book.isCompleted() ? bookFileRepository.findFirstByBookIdOrderByVersionDesc(bookId) : Optional.empty())
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOK_FILE_NOT_FOUND));
         String fileName = safeFileName(book.getTitle()) + "." + extension(file.getFormat());
         PresignedUrl url = storage.presignDownload(file.getS3Key(), fileName);
