@@ -118,7 +118,9 @@ public class ProductionService {
             throw BusinessException.withField(ErrorCode.BOOK_FILE_CHANGED, "bookFileVersion",
                     "최신 파일 버전은 " + latest.getVersion() + "입니다");
         }
-        locked.book().approve(user.userId(), UtcTime.now(clock));
+        LocalDateTime now = UtcTime.now(clock);
+        locked.book().approve(user.userId(), now);
+        latest.approve(user.userId(), now);
         log.info("최종 승인 bookId={} 파일 v{} 승인자={}", bookId, latest.getVersion(), user.userId());
         return bookService.detail(locked.book(), locked.project());
     }
@@ -132,6 +134,20 @@ public class ProductionService {
         BookAccess.LockedBook locked = lockForFinalReview(user, bookId);
         locked.book().returnToReview(UtcTime.now(clock));
         log.info("검수 화면으로 되돌림 bookId={}", bookId);
+        return bookService.detail(locked.book(), locked.project());
+    }
+
+    /**
+     * 완료 후 다시 열기: 주인만, COMPLETED에서만. 최종 완료한 책에서 고칠 곳을 발견하면 METADATA_REVIEW로 돌아가 구조를 고치고
+     * 다시 변환(build) → 최종 승인한다. 예전 완성 파일과 그 승인 기록(book_files.approved_*)은 그대로 남는다.
+     * 이유는 기록용으로 서버 로그에 남긴다 (승인 해제와 같이 감사 테이블 없음). 메일 없음.
+     */
+    @Transactional
+    public BookDetail reopenBook(AuthUser user, long bookId, String reason) {
+        BookAccess.LockedBook locked = access.lockForOwner(user, bookId);
+        BookAccess.requireStatus(locked.book(), BookStatus.COMPLETED);
+        locked.book().reopen(UtcTime.now(clock));
+        log.info("완료한 책 다시 열기 bookId={} 사용자={} 이유={}", bookId, user.userId(), reason);
         return bookService.detail(locked.book(), locked.project());
     }
 

@@ -6,6 +6,7 @@ import com.dayseye.server.production.dto.ExportResponse;
 import com.dayseye.server.production.dto.JobAccepted;
 import com.dayseye.server.production.dto.MetadataResponse;
 import com.dayseye.server.production.dto.MetadataUpdateRequest;
+import com.dayseye.server.production.dto.ReopenBookRequest;
 import com.dayseye.server.production.service.MetadataService;
 import com.dayseye.server.production.service.ProductionService;
 import com.dayseye.server.book.dto.BookDetail;
@@ -79,6 +80,14 @@ public class ProductionController {
     @PostMapping("/return")
     public BookDetail returnToReview(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
         return productionService.returnToReview(user, bookId);
+    }
+
+    @Operation(summary = "완료한 책 다시 열기 (구조 검수로)")
+    @PreAuthorize("hasRole('PRODUCER')")
+    @PostMapping("/reopen")
+    public BookDetail reopenBook(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId,
+                                 @Valid @RequestBody ReopenBookRequest request) {
+        return productionService.reopenBook(user, bookId, request.reason().strip());
     }
 
     @Operation(summary = "완성 파일 다운로드")

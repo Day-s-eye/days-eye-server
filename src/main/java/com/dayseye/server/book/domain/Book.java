@@ -99,6 +99,14 @@ public class Book {
         return status == BookStatus.COMPLETED;
     }
 
+    /**
+     * 한 번이라도 최종 승인된 책 (지금 완료이거나, 완료 후 다시 열어 고치는 중). 도서관 자산이라 삭제는 관리자만,
+     * 주인이 탈퇴해도 남긴다. 다시 열어도 final_approved_*는 마지막 승인 기록으로 남는다
+     */
+    public boolean hasBeenApproved() {
+        return status == BookStatus.COMPLETED || finalApprovedAt != null;
+    }
+
     public void changeTitle(String title, LocalDateTime nowUtc) {
         this.title = title;
         touch(nowUtc);
@@ -146,6 +154,18 @@ public class Book {
         this.status = BookStatus.COMPLETED;
         this.finalApprovedBy = approverId;
         this.finalApprovedAt = nowUtc;
+        touch(nowUtc);
+    }
+
+    /** 완료 후 다시 열기 (주인): COMPLETED → METADATA_REVIEW. 마지막 승인 기록(final_approved_*)은 그대로 둔다 */
+    public void reopen(LocalDateTime nowUtc) {
+        this.status = BookStatus.METADATA_REVIEW;
+        touch(nowUtc);
+    }
+
+    /** 표지 지우기 */
+    public void removeCover(LocalDateTime nowUtc) {
+        this.coverKey = null;
         touch(nowUtc);
     }
 

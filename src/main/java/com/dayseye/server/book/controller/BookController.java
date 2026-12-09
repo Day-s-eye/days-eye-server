@@ -106,4 +106,12 @@ public class BookController {
             @Parameter(description = "jpg 또는 png, 10MB 이하") @RequestPart("image") MultipartFile image) {
         return bookService.uploadCover(user, bookId, ImageFile.from(image));
     }
+
+    @Operation(summary = "표지 이미지 삭제")
+    @PreAuthorize("hasRole('PRODUCER')")
+    @DeleteMapping("/books/{bookId}/cover")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteBookCover(@AuthenticationPrincipal AuthUser user, @PathVariable long bookId) {
+        bookService.deleteCover(user, bookId);
+    }
 }

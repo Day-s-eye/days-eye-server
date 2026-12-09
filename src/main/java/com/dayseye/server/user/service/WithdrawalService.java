@@ -127,7 +127,7 @@ public class WithdrawalService {
             List<Long> unfinished = new ArrayList<>();
             boolean hasCompleted = false;
             for (Book book : bookRepository.findActiveByProjectIdForUpdate(projectId)) {
-                if (book.isCompleted()) {
+                if (book.hasBeenApproved()) {   // 완료했다가 다시 열어 고치는 중인 책도 남긴다
                     hasCompleted = true;
                     kept++;
                 } else {

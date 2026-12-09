@@ -20,13 +20,13 @@ class FlywayMigrationTest {
     private static final List<String> TABLES = List.of(
             "users", "local_credentials", "social_accounts", "refresh_tokens", "email_codes",
             "projects", "books", "pages", "page_images", "page_texts", "jobs", "job_attempts",
-            "metadata_versions", "book_files", "export_logs", "notification_logs");
+            "metadata_versions", "book_files", "export_logs", "notification_logs", "page_structure_reviews");
 
     @Autowired
     JdbcTemplate jdbc;
 
     @Test
-    void 테이블_16개가_만들어진다() {
+    void 테이블_17개가_만들어진다() {
         List<String> tables = jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'
@@ -36,11 +36,11 @@ class FlywayMigrationTest {
     }
 
     @Test
-    void V1부터_V6까지_적용된다() {
+    void V1부터_V7까지_적용된다() {
         List<String> versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class);
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7");
     }
 
     @Test
