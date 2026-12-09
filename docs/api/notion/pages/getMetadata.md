@@ -28,6 +28,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
+  "checks": MetadataCheck[],
   "job": BookJob | null,
 }
 ```
@@ -43,12 +44,21 @@ None
 - 주인, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
 - 아직 없으면 404가 아니라 200 + status(NOT_STARTED·PROCESSING·FAILED)와 작업 정보 (SVR-014 미생성 시 처리 상태 안내).
 - 블록 종류(MetadataBlock.type)와 필드는 AI 담당과 최종 확정 예정인 초안.
+- checks: 구조를 만든 워커가 남긴 "사람이 확인할 곳"과 이유 (쪽·블록). seq는 지금 페이지 순번으로 채워 준다. 2026-12-09 추가.
 
 ## Types
 ```
 MetadataDocument {
   "biblio": Biblio,
   "blocks": MetadataBlock[],
+}
+
+MetadataCheck {
+  "pageId": number | null,
+  "seq": number | null,  // capture order
+  "kind": string | null,
+  "why": string | null,
+  "blockId": string | null,
 }
 
 BookJob {
@@ -69,13 +79,21 @@ Biblio {
 
 MetadataBlock {
   "id": string,
-  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted",
-  "level": number | null,  // 1-3
+  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted" | "list_item" | "quote" | "poem" | "sidebar" | "table" | "caption",
+  "level": number | null,  // 1-6
   "text": string | null,
   "pageNo": string | null,
   "blank": boolean,
   "value": string | null,
+  "listType": "bullet" | "number" | null,
+  "table": MetadataTable | null,
   "needsCheck": boolean,
   "editedByHuman": boolean,
+}
+
+MetadataTable {
+  "headerRow": boolean,
+  "headerCol": boolean,
+  "rows": array[],
 }
 ```

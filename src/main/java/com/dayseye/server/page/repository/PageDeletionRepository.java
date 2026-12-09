@@ -39,6 +39,7 @@ public class PageDeletionRepository {
     public void deleteImagesAndPage(long pageId) {
         Map<String, Long> params = Map.of("pageId", pageId);
         jdbc.update("UPDATE pages SET current_image_id = NULL WHERE id = :pageId", params);
+        jdbc.update("DELETE FROM page_structure_reviews WHERE page_id = :pageId", params);   // 촬영 단계라 보통 없음
         jdbc.update("DELETE FROM page_images WHERE page_id = :pageId", params);
         jdbc.update("DELETE FROM pages WHERE id = :pageId", params);
     }

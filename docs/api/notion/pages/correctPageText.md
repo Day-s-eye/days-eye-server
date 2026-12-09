@@ -57,6 +57,7 @@ TextVersion {
   "imageVersion": number,
   "createdBy": { "id": number, "name": string } | null,
   "createdAt": string(datetime),
+  "marks": TextMark[],
 }
 
 PageStatus =
@@ -66,4 +67,12 @@ PageStatus =
   | "VERIFIED"
   | "RETAKE_REQUESTED"
   | "CORRECTION_PENDING"
+
+TextMark {
+  "start": number,
+  "length": number,
+  "kind": string | null,
+  "suggestion": string | null,
+  "char": string,
+}
 ```

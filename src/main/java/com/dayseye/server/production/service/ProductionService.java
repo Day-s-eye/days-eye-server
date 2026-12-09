@@ -37,6 +37,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -118,7 +119,9 @@ public class ProductionService {
             throw BusinessException.withField(ErrorCode.BOOK_FILE_CHANGED, "bookFileVersion",
                     "최신 파일 버전은 " + latest.getVersion() + "입니다");
         }
-        locked.book().approve(user.userId(), UtcTime.now(clock));
+        LocalDateTime now = UtcTime.now(clock);
+        locked.book().approve(user.userId(), now);
+        latest.approve(user.userId(), now);
         log.info("최종 승인 bookId={} 파일 v{} 승인자={}", bookId, latest.getVersion(), user.userId());
         return bookService.detail(locked.book(), locked.project());
     }
@@ -136,16 +139,32 @@ public class ProductionService {
     }
 
     /**
-     * 내보내기: 주인·관리자, COMPLETED에서만(409 NOT_COMPLETED). 승인된 최신 완성 파일의 5분짜리 다운로드 URL을 주고
-     * 다운로드 기록(export_logs)을 남긴다. 파일이 없으면 404 BOOK_FILE_NOT_FOUND.
+     * 완료 후 다시 열기: 주인만, COMPLETED에서만. 최종 완료한 책에서 고칠 곳을 발견하면 METADATA_REVIEW로 돌아가 구조를 고치고
+     * 다시 변환(build) → 최종 승인한다. 예전 완성 파일과 그 승인 기록(book_files.approved_*)은 그대로 남는다.
+     * 이유는 기록용으로 서버 로그에 남긴다 (승인 해제와 같이 감사 테이블 없음). 메일 없음.
+     */
+    @Transactional
+    public BookDetail reopenBook(AuthUser user, long bookId, String reason) {
+        BookAccess.LockedBook locked = access.lockForOwner(user, bookId);
+        BookAccess.requireStatus(locked.book(), BookStatus.COMPLETED);
+        locked.book().reopen(UtcTime.now(clock));
+        log.info("완료한 책 다시 열기 bookId={} 사용자={} 이유={}", bookId, user.userId(), reason);
+        return bookService.detail(locked.book(), locked.project());
+    }
+
+    /**
+     * 내보내기: 주인·관리자, 한 번이라도 최종 승인된 책만(409 NOT_COMPLETED). 마지막으로 승인한 완성 파일의 5분짜리 다운로드 URL을 주고
+     * 다운로드 기록(export_logs)을 남긴다. 완료 후 다시 열어 고치는 중이거나 그동안 주인이 탈퇴해도 승인한 파일은 받을 수 있다
+     * (새로 변환한 파일은 승인 전까지 주지 않음). 승인 기록이 없는 예전 완료 책은 최신 파일. 파일이 없으면 404 BOOK_FILE_NOT_FOUND.
      */
     @Transactional
     public ExportResponse exportBook(AuthUser user, long bookId) {
         Book book = access.findForViewer(user, bookId).book();
-        if (!book.isCompleted()) {
+        if (!book.hasBeenApproved()) {
             throw new BusinessException(ErrorCode.NOT_COMPLETED);
         }
-        BookFile file = bookFileRepository.findFirstByBookIdOrderByVersionDesc(bookId)
+        BookFile file = bookFileRepository.findFirstByBookIdAndApprovedAtIsNotNullOrderByVersionDesc(bookId)
+                .or(() -> book.isCompleted() ? bookFileRepository.findFirstByBookIdOrderByVersionDesc(bookId) : Optional.empty())
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOK_FILE_NOT_FOUND));
         String fileName = safeFileName(book.getTitle()) + "." + extension(file.getFormat());
         PresignedUrl url = storage.presignDownload(file.getS3Key(), fileName);

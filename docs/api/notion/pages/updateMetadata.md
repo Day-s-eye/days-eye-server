@@ -33,6 +33,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
+  "checks": MetadataCheck[],
   "job": BookJob | null,
 }
 ```
@@ -51,12 +52,23 @@ None
 - 주인만. 책이 METADATA_REVIEW일 때만 (최종 확인 중이면 먼저 검수 화면으로 되돌리기(return)를 해야 함).
 - baseVersion이 최신이 아니면 409 VERSION_CONFLICT + 최신 버전 정보.
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (SVR-014 수정본을 새 버전으로 저장). 기준 버전과 달라진 블록은 서버가 editedByHuman=true로 표시해, 규칙을 다시 돌려도 덮어쓰지 않게 한다 (6.5).
+- listType은 list_item에만, table은 table 블록에만 (table 블록은 필수). 어기면 400 INVALID_INPUT (fields document.blocks[n]).
+- 워커가 남긴 checks는 새 버전에도 이어 간다 (블록을 가리키는 것은 그 블록이 남아 있을 때만). 요청에는 checks를 보내지 않는다.
+- 블록이 실제로 바뀐 쪽은 쪽 구조 확인(structure-review)이 풀린다.
 
 ## Types
 ```
 MetadataDocument {
   "biblio": Biblio,
   "blocks": MetadataBlock[],
+}
+
+MetadataCheck {
+  "pageId": number | null,
+  "seq": number | null,  // capture order
+  "kind": string | null,
+  "why": string | null,
+  "blockId": string | null,
 }
 
 BookJob {
@@ -77,13 +89,21 @@ Biblio {
 
 MetadataBlock {
   "id": string,
-  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted",
-  "level": number | null,  // 1-3
+  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted" | "list_item" | "quote" | "poem" | "sidebar" | "table" | "caption",
+  "level": number | null,  // 1-6
   "text": string | null,
   "pageNo": string | null,
   "blank": boolean,
   "value": string | null,
+  "listType": "bullet" | "number" | null,
+  "table": MetadataTable | null,
   "needsCheck": boolean,
   "editedByHuman": boolean,
+}
+
+MetadataTable {
+  "headerRow": boolean,
+  "headerCol": boolean,
+  "rows": array[],
 }
 ```

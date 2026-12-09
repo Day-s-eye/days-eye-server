@@ -10,7 +10,7 @@
 
 ## 준비
 
-- 제작 담당자 계정으로 프로젝트와 책을 하나 만든다 (Swagger 또는 웹). 업로드는 **책 주인만** 할 수 있다 (관리자 불가)
+- 업로드는 **책 주인(제작 담당자)만** 할 수 있다 (관리자 불가). 측정마다 새 책을 쓰려면 `--new-book "제목"`으로 프로젝트·책을 스크립트가 만든다 (책 id는 실행 중에 출력). 기존 책에 이어 올리려면 `--book <책 id>`
 - 사진 폴더: jpg·png, 10MB 이하. 순서대로 `001.jpg, 002.jpg …`처럼 이름을 붙인다
 - **비용**: 사진 1장마다 OCR(Google Vision) 1회와 교열(LLM) 1회를 호출한다. Vision 무료는 월 1,000장
 - 측정한 책은 끝나면 지워도 된다 (`DELETE /books/{bookId}`)
@@ -26,7 +26,7 @@ cd ~/days-eye-server && ./deploy/perf/monitor.sh
 **2. 노트북: 업로드**
 
 ```bash
-python3 deploy/perf/upload_pages.py --book <책 id> --dir ~/Desktop/pages --login <아이디>
+python3 deploy/perf/upload_pages.py --new-book "측정 제목" --dir <사진 폴더> --login <아이디>
 ```
 
 - 비밀번호는 실행 중에 묻는다. 장수와 호출 횟수를 보여 주고 `y`를 눌러야 시작
@@ -52,3 +52,40 @@ python3 deploy/perf/upload_pages.py --book <책 id> --dir ~/Desktop/pages --logi
 
 - 업로드 스크립트가 보여 주는 시간은 5초 단위 근사, 정확한 값은 `report.sh` (DB 기준, 초 단위)
 - 메타데이터·변환(METADATA, HWP_EXPORT)도 그 책에서 검증 완료·변환까지 진행하면 ②에 함께 나온다
+
+# API 응답 부하 테스트 (`load_test.js`)
+
+로그인한 사용자가 자주 부르는 조회 API 6개(내 정보, 프로젝트 목록·상세, 책 목록·상세, 쪽 목록)를 동시 사용자 10명 → 50명 → 100명으로 4분씩 부르고, 단계마다 초당 처리 수·평균·p95·오류율을 표로 낸다. 조회만 하므로 데이터가 바뀌지 않고 OCR·LLM 비용도 없다. 전체 약 14분.
+
+| 파일 | 어디서 | 하는 일 |
+| --- | --- | --- |
+| `load_test.js` | 내 노트북 (k6) | 시작할 때 한 번 로그인 → 단계별 부하 → 표를 화면과 `perf-results/load_MMDD_HHMM.md`(+`.json`)에 저장 |
+
+## 준비
+
+- `brew install k6`
+- 계정: 책을 볼 수 있는 승인된 계정 (책 주인 또는 관리자). 로그인은 시작할 때 한 번만 한다 (로그인 API는 IP당 분당 20회 제한, 토큰 30분이라 전체를 14분으로 맞춤)
+- 책: 쪽이 많은 책일수록 쪽 목록 응답이 무거워 실제에 가깝다 (예: 50쪽 측정 책)
+- 앱·웹 팀이 테스트하지 않는 시간에 돌린다 (그동안 응답이 느려질 수 있음)
+
+## 순서
+
+**1. EC2: 자원 기록 시작** (위와 같은 `monitor.sh`)
+
+**2. 노트북: 부하 테스트**
+
+```bash
+mkdir -p perf-results
+LOGIN_ID=<아이디> PASSWORD='<비밀번호>' BOOK_ID=<책 id> k6 run deploy/perf/load_test.js
+```
+
+- 옵션 (환경변수): `STAGE_MINUTES=2`(단계마다 2분, 짧게 먼저 해 볼 때), `P95_MS=300`(목표 바꾸기), `BASE_URL=http://localhost:8080/api/v1`(로컬 서버)
+- 비밀번호를 셸 기록에 남기기 싫으면 `read -s PASSWORD && export PASSWORD` 뒤 `PASSWORD=` 부분을 빼고 실행
+
+**3. EC2: 끝나면 monitor를 Ctrl+C로 멈춘다** (API 컨테이너 최대 CPU·메모리)
+
+## 결과 읽기
+
+- 목표는 p95 500ms 미만, 오류율 1% 미만. 넘으면 k6가 실패(종료 코드 99)로 끝나고 어느 단계가 넘었는지 출력한다
+- 노트북 → CloudFront → EC2 전체 왕복 시간이다 (사용자가 실제로 겪는 시간, 집·학교 네트워크에 따라 수십 ms 차이)
+- 오류가 나면 `perf-results/load_*.json`의 `checks`와 서버 로그(`docker compose logs api`)를 같이 본다

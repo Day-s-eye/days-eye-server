@@ -90,9 +90,23 @@ def natural_key(p):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", p.name)]
 
 
+def create_book(api, title):
+    """프로젝트를 만들고 그 안에 책 1권을 만들어 책 id를 돌려준다"""
+    status, project = api.call("POST", "/projects", json.dumps({"name": title[:100]}).encode(), "application/json")
+    if status != 201:
+        sys.exit(f"❌ 프로젝트를 만들지 못했습니다 ({status}): {project.get('code')} {project.get('message')}")
+    status, book = api.call("POST", f"/projects/{project['id']}/books",
+                            json.dumps({"title": title[:255]}).encode(), "application/json")
+    if status != 201:
+        sys.exit(f"❌ 책을 만들지 못했습니다 ({status}): {book.get('code')} {book.get('message')}")
+    return book["id"]
+
+
 def main():
     ap = argparse.ArgumentParser(description="성능 측정용 사진 연속 업로드")
-    ap.add_argument("--book", type=int, required=True, help="책 id")
+    target = ap.add_mutually_exclusive_group(required=True)
+    target.add_argument("--book", type=int, help="이어 올릴 책 id")
+    target.add_argument("--new-book", metavar="제목", help="이 이름으로 프로젝트와 책을 새로 만들어 올림 (책 id는 실행 중에 출력)")
     ap.add_argument("--dir", required=True, help="사진 폴더 (jpg·png, 파일 이름 순서로 올림)")
     ap.add_argument("--login", required=True, help="책 주인의 로그인 아이디")
     ap.add_argument("--limit", type=int, default=0, help="최대 장수 (0 = 폴더 전부)")
@@ -104,7 +118,11 @@ def main():
     ap.add_argument("--base-url", default=DEFAULT_BASE, help=f"API 주소 (기본 {DEFAULT_BASE})")
     args = ap.parse_args()
 
-    files = sorted((p for p in Path(args.dir).expanduser().iterdir() if p.suffix.lower() in EXTS), key=natural_key)
+    folder = Path(args.dir).expanduser()
+    if not folder.is_dir():
+        sys.exit(f"❌ 사진 폴더가 없습니다: {folder}\n   실제 사진이 들어 있는 폴더 경로를 --dir에 넣어 주세요 "
+                 "(Finder에서 폴더를 터미널로 끌어다 놓으면 경로가 입력됩니다)")
+    files = sorted((p for p in folder.iterdir() if p.suffix.lower() in EXTS), key=natural_key)
     too_big = [p for p in files if p.stat().st_size > MAX_BYTES]
     files = [p for p in files if p.stat().st_size <= MAX_BYTES]
     for p in too_big:
@@ -118,20 +136,27 @@ def main():
     api = Api(args.base_url, args.login, password)
     user = api.login()
 
-    status, book = api.call("GET", f"/books/{args.book}")
-    if status != 200:
-        sys.exit(f"❌ 책을 읽지 못했습니다 ({status}): {book.get('code')} {book.get('message')}")
-    if book.get("status") != "CAPTURING":
-        sys.exit(f"❌ 책 상태가 {book.get('status')}입니다. 촬영 단계(CAPTURING)인 책에만 올릴 수 있습니다")
-    status, pages = api.call("GET", f"/books/{args.book}/pages")
-    existing = pages.get("items", []) if status == 200 else []
-    start = args.start_seq or (max((p["seq"] for p in existing), default=0) + 1)
-
-    print(f"책 {args.book} '{book.get('title')}' (이미 {len(existing)}쪽) ← {user.get('loginId')}")
+    if args.new_book:
+        start = args.start_seq or 1
+        print(f"새 프로젝트·책 '{args.new_book}' ← {user.get('loginId')}")
+    else:
+        status, book = api.call("GET", f"/books/{args.book}")
+        if status != 200:
+            sys.exit(f"❌ 책을 읽지 못했습니다 ({status}): {book.get('code')} {book.get('message')}")
+        if book.get("status") != "CAPTURING":
+            sys.exit(f"❌ 책 상태가 {book.get('status')}입니다. 촬영 단계(CAPTURING)인 책에만 올릴 수 있습니다")
+        status, pages = api.call("GET", f"/books/{args.book}/pages")
+        existing = pages.get("items", []) if status == 200 else []
+        start = args.start_seq or (max((p["seq"] for p in existing), default=0) + 1)
+        print(f"책 {args.book} '{book.get('title')}' (이미 {len(existing)}쪽) ← {user.get('loginId')}")
     print(f"사진 {len(files)}장, 순번 {start}~{start + len(files) - 1}, {args.base_url}")
     print(f"→ OCR·교열 API를 각각 약 {len(files)}회 호출합니다 (비용 발생)")
     if not args.yes and input("계속할까요? [y/N] ").strip().lower() != "y":
         sys.exit("취소했습니다")
+
+    if args.new_book:
+        args.book = create_book(api, args.new_book)
+        print(f"✅ 책을 만들었습니다: 책 id {args.book}  (집계: ./deploy/perf/report.sh {args.book})")
 
     out_dir = Path("perf-results")
     out_dir.mkdir(exist_ok=True)

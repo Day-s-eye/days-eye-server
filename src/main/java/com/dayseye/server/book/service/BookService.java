@@ -140,7 +140,7 @@ public class BookService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
         Book book = locked.book();
-        if (book.isCompleted() && !admin) {
+        if (book.hasBeenApproved() && !admin) {
             throw BusinessException.withField(ErrorCode.INVALID_STATE, "status", "완료된 도서는 관리자만 삭제할 수 있습니다");
         }
         LocalDateTime now = UtcTime.now(clock);
@@ -218,6 +218,24 @@ public class BookService {
             deleteAfterCommit(oldKey);
         }
         return new CoverResponse(storage.presignGet(key).url());
+    }
+
+    /**
+     * 표지 지우기: 주인만, 완료된 책은 409 (교체와 같은 규칙). 표지가 없어도 성공. S3 파일은 커밋된 뒤에 지운다.
+     */
+    @Transactional
+    public void deleteCover(AuthUser user, long bookId) {
+        Book book = access.lockForOwner(user, bookId).book();
+        if (book.isCompleted()) {
+            throw new BusinessException(ErrorCode.INVALID_STATE);
+        }
+        String oldKey = book.getCoverKey();
+        if (oldKey == null) {
+            return;
+        }
+        book.removeCover(UtcTime.now(clock));
+        deleteAfterCommit(oldKey);
+        log.info("표지 삭제 bookId={}", book.getId());
     }
 
     /** 책 목록 항목들 (진행률을 한 번의 GROUP BY로 센다) */
