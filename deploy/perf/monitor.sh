@@ -5,7 +5,7 @@
 set -uo pipefail
 
 INTERVAL="${1:-5}"
-OUT="$HOME/perf_$(date +%m%d_%H%M).log"
+OUT="$HOME/perf_$(TZ=Asia/Seoul date +%m%d_%H%M).log"
 
 summary() {
   echo
@@ -33,7 +33,7 @@ trap summary INT TERM
 echo "기록 파일: $OUT (${INTERVAL}초마다, 멈추려면 Ctrl+C)"
 echo "# M 시각 사용MiB 여유MiB 스왑MiB / C 시각 컨테이너 CPU 메모리" > "$OUT"
 while true; do
-  T=$(date +%H:%M:%S)
+  T=$(TZ=Asia/Seoul date +%H:%M:%S)  # 서울 시각 (report.sh와 맞춤)
   free -m | awk -v t="$T" '/^Mem:/ {u=$3; a=$7} /^Swap:/ {s=$3} END {print "M", t, u, a, s}' | tee -a "$OUT"
   docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' |
     awk -v t="$T" '{print "C", t, $1, $2, $3}' | tee -a "$OUT"
