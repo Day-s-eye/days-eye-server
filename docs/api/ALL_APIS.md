@@ -1,4 +1,4 @@
-# Days eye API 명세 v0.1.0 (전체 54개)
+# Days eye API 명세 v0.1.0 (전체 58개)
 
 - 형식: OpenAPI 3.1.0 / 기본 경로: `/api/v1`
 - openapi.yaml에서 자동 생성된 문서. 직접 고치지 말고 명세를 고친 뒤 다시 생성할 것
@@ -117,7 +117,7 @@
 | updateProject | PATCH | `/api/v1/projects/{projectId}` | PRODUCER | APP, WEB | 프로젝트 이름 수정 |
 | deleteProject | DELETE | `/api/v1/projects/{projectId}` | PRODUCER, ADMIN | APP, WEB | 프로젝트 삭제 (안의 책 전부, 완료 책이 있으면 관리자만) |
 
-### 책 (7개)
+### 책 (8개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -127,6 +127,7 @@
 | updateBook | PATCH | `/api/v1/books/{bookId}` | PRODUCER | APP, WEB | 도서 정보 수정 |
 | deleteBook | DELETE | `/api/v1/books/{bookId}` | PRODUCER, ADMIN | APP, WEB | 책 삭제 (삭제 표시 방식, 완료 도서는 관리자만) |
 | uploadBookCover | PUT | `/api/v1/books/{bookId}/cover` | PRODUCER | WEB | 표지 이미지 업로드 |
+| deleteBookCover | DELETE | `/api/v1/books/{bookId}/cover` | PRODUCER | WEB | 표지 이미지 삭제 (기본 표지로) |
 | moveBooks | POST | `/api/v1/projects/{projectId}/books/move` | PRODUCER | WEB | 책을 다른 프로젝트로 옮기기 (여러 권 한 번에, 전부 또는 하나도 안 옮김) |
 
 ### 페이지 (6개)
@@ -148,16 +149,19 @@
 | correctPageText | POST | `/api/v1/pages/{pageId}/texts` | PRODUCER | WEB | 텍스트 정정 (새 버전, 버전 충돌 검사) |
 | listPageTexts | GET | `/api/v1/pages/{pageId}/texts` | PRODUCER, ADMIN | WEB | 텍스트 버전 이력 |
 
-### 제작 (7개)
+### 제작 (10개)
 
 | Name | Method | Path | Auth | Client | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | completeVerification | POST | `/api/v1/books/{bookId}/verify-complete` | PRODUCER | WEB | 검증 완료 → 메타데이터 작업 등록 |
 | getMetadata | GET | `/api/v1/books/{bookId}/metadata` | PRODUCER, ADMIN | WEB | 최신 DAISY 구조 (블록 json) |
 | updateMetadata | PUT | `/api/v1/books/{bookId}/metadata` | PRODUCER | WEB | DAISY 구조 수정 (새 버전, 버전 충돌 검사) |
+| reviewPageStructure | POST | `/api/v1/pages/{pageId}/structure-review` | PRODUCER | WEB | 쪽 구조 확인·확인 해제 (구조 검수, 구조가 바뀐 쪽은 자동 해제) |
+| listStructureReviews | GET | `/api/v1/books/{bookId}/structure-reviews` | PRODUCER, ADMIN | WEB | 책 전체 쪽의 구조 확인 조회 |
 | buildBook | POST | `/api/v1/books/{bookId}/build` | PRODUCER | WEB | HWP 변환 작업 등록 (실패 시 재요청) |
 | approveBook | POST | `/api/v1/books/{bookId}/final-approve` | PRODUCER | WEB | 최종 승인 → 완료 (주인) |
 | returnToReview | POST | `/api/v1/books/{bookId}/return` | PRODUCER | WEB | 최종 확인에서 DAISY 검수로 복귀 (주인) |
+| reopenBook | POST | `/api/v1/books/{bookId}/reopen` | PRODUCER | WEB | 완료한 책 다시 열기 → 구조 검수 (주인, 예전 파일·승인 기록 보존) |
 | exportBook | GET | `/api/v1/books/{bookId}/export` | PRODUCER, ADMIN | WEB | 완성 파일 다운로드 URL + 다운로드 기록 |
 
 ### 도서 검색 (3개)
@@ -961,7 +965,7 @@ None
 - 소셜로만 가입한 계정: idToken 필수 (앱·웹이 구글·애플 로그인을 다시 해서 받은 ID 토큰). 서명·만료·대상을 확인하고 내 계정에 연결된 소셜 계정이어야 한다. 아니면 400 INVALID_INPUT (fields idToken)
 - 승인된 관리자가 본인 한 명뿐이면 409 LAST_ADMIN (운영자가 없어지지 않게).
 - 한 트랜잭션으로:
-- 1. 내 프로젝트의 완료되지 않은 책은 삭제 표시하고 대기·진행 중 작업을 CANCELED로. 완료(COMPLETED)된 책은 도서관 자산이라 남기고 관리자가 계속 볼 수 있다. 남은 책이 없는 프로젝트는 삭제 표시 2. 계정을 익명으로: 이름 '탈퇴한 사용자', 이메일 withdrawn-{id}@deleted.invalid, 소속 null, withdrawn_at 기록. 보낸 메일 기록(notification_logs)의 내 주소도 같은 익명 주소로 3. 로그인 수단(아이디·비밀번호, 소셜 연결)과 인증 코드 기록을 지우고 리프레시 토큰을 전부 폐기
+- 1. 내 프로젝트의 완료되지 않은 책은 삭제 표시하고 대기·진행 중 작업을 CANCELED로. 완료(COMPLETED)된 책과 완료했다가 다시 연(reopen) 책은 도서관 자산이라 남기고 관리자가 계속 볼 수 있다. 남은 책이 없는 프로젝트는 삭제 표시 2. 계정을 익명으로: 이름 '탈퇴한 사용자', 이메일 withdrawn-{id}@deleted.invalid, 소속 null, withdrawn_at 기록. 보낸 메일 기록(notification_logs)의 내 주소도 같은 익명 주소로 3. 로그인 수단(아이디·비밀번호, 소셜 연결)과 인증 코드 기록을 지우고 리프레시 토큰을 전부 폐기
 - 탈퇴한 뒤에는 남은 액세스 토큰으로 호출해도 401 UNAUTHORIZED, 로그인은 아이디가 없는 것과 같다 (401 INVALID_CREDENTIALS).
 - 같은 아이디·이메일로 바로 다시 가입할 수 있다 (새 계정, 다시 승인 필요).
 - 앱스토어 심사 기준(앱 안에서 계정 삭제)을 위한 기능. 요구사항명세서에 없는 기능을 팀 합의로 추가함 (2026-11-27).
@@ -1308,7 +1312,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (완료된 책이 있는 프로젝트는 관리자만 삭제할 수 있습니다) |
 
 ##### Memo
-- 주인 또는 관리자. 완료(COMPLETED)된 책이 하나라도 있으면 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE). 완성본은 도서관 자산이라 실수로 지우지 않게 하려는 것.
+- 주인 또는 관리자. 완료(COMPLETED)된 책이나 완료했다가 다시 연(reopen) 책이 하나라도 있으면 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE). 완성본은 도서관 자산이라 실수로 지우지 않게 하려는 것.
 - 실제로 지우지 않고 projects.deleted_at에 시각만 기록한다 (삭제 표시 방식). 이력(다운로드 기록, 작업 시도 이력)은 남고, 필요하면 관리자가 DB에서 복구할 수 있다.
 - 한 트랜잭션으로: deleted_at 기록 → 이 프로젝트의 모든 책의 대기·진행 중 작업을 CANCELED로 (끝나지 않은 시도 이력 job_attempts도 CANCELED로 닫음). 늦게 끝난 워커 결과는 완료 보고 규칙(아직 내 작업인지 확인)으로 버려진다.
 - 삭제 후에는 이 프로젝트와 그 아래 책·페이지를 모든 API가 없는 것으로 취급한다 (목록에서 제외, 조회는 404).
@@ -1724,7 +1728,7 @@ None
 | 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 (완료된 도서는 관리자만 삭제할 수 있습니다) |
 
 ##### Memo
-- 주인 또는 관리자. 완료(COMPLETED)된 책은 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE).
+- 주인 또는 관리자. 완료(COMPLETED)된 책과, 완료했다가 다시 열어(reopen) 고치는 중인 책은 관리자만 삭제할 수 있다 (주인이 요청하면 409 INVALID_STATE).
 - 실제로 지우지 않고 books.deleted_at에 시각만 기록하고, 같은 트랜잭션에서 이 책의 대기·진행 중 작업을 CANCELED로 (시도 이력도 CANCELED로 닫음).
 - 삭제 후에는 이 책과 그 아래 페이지를 모든 API가 없는 것으로 취급한다. 프로젝트는 남는다 (책이 0권이 돼도).
 
@@ -1775,6 +1779,43 @@ None
 - 주인만. jpg/png, 10MB 이하 (확장자와 매직 바이트로 검사).
 - 기존 표지는 교체. S3 키는 books.cover_key에 저장.
 - 완료(COMPLETED)된 책은 409 INVALID_STATE.
+
+---
+
+#### deleteBookCover
+
+`DELETE /api/v1/books/{bookId}/cover`
+
+표지 이미지 삭제 (기본 표지로)
+
+- **Auth**: PRODUCER
+- **Client**: WEB
+- **Requirements**: WEB-005
+
+##### URL Params
+- `bookId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**204** 삭제 완료 (표지가 없었어도)
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
+
+##### Memo
+- 주인만. 잘못 올린 표지를 지우고 기본 표지로 돌린다 (coverUrl이 null이 됨). 2026-12-09 추가.
+- 표지가 없어도 204 (같은 요청을 다시 보내도 됨). S3 파일은 커밋된 뒤에 지운다.
+- 완료(COMPLETED)된 책은 409 INVALID_STATE (표지 교체와 같은 규칙).
 
 ---
 
@@ -2101,6 +2142,7 @@ TextVersion {
   "imageVersion": number,
   "createdBy": { "id": number, "name": string } | null,
   "createdAt": string(datetime),
+  "marks": TextMark[],
 }
 
 PageJob {
@@ -2113,6 +2155,14 @@ WordConfidence {
   "start": number,
   "end": number,
   "confidence": number,  // 0-1
+}
+
+TextMark {
+  "start": number,
+  "length": number,
+  "kind": string | null,
+  "suggestion": string | null,
+  "char": string,
 }
 ```
 
@@ -2467,6 +2517,7 @@ TextVersion {
   "imageVersion": number,
   "createdBy": { "id": number, "name": string } | null,
   "createdAt": string(datetime),
+  "marks": TextMark[],
 }
 
 PageStatus =
@@ -2476,6 +2527,14 @@ PageStatus =
   | "VERIFIED"
   | "RETAKE_REQUESTED"
   | "CORRECTION_PENDING"
+
+TextMark {
+  "start": number,
+  "length": number,
+  "kind": string | null,
+  "suggestion": string | null,
+  "char": string,
+}
 ```
 
 ---
@@ -2529,6 +2588,15 @@ TextVersion {
   "imageVersion": number,
   "createdBy": { "id": number, "name": string } | null,
   "createdAt": string(datetime),
+  "marks": TextMark[],
+}
+
+TextMark {
+  "start": number,
+  "length": number,
+  "kind": string | null,
+  "suggestion": string | null,
+  "char": string,
 }
 ```
 
@@ -2628,6 +2696,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
+  "checks": MetadataCheck[],
   "job": BookJob | null,
 }
 ```
@@ -2643,12 +2712,21 @@ None
 - 주인, 관리자. 최신 버전을 준다. 웹의 DAISY 검수(WEB-012)와 최종 확인 미리보기(WEB-013)가 같이 쓴다.
 - 아직 없으면 404가 아니라 200 + status(NOT_STARTED·PROCESSING·FAILED)와 작업 정보 (SVR-014 미생성 시 처리 상태 안내).
 - 블록 종류(MetadataBlock.type)와 필드는 AI 담당과 최종 확정 예정인 초안.
+- checks: 구조를 만든 워커가 남긴 "사람이 확인할 곳"과 이유 (쪽·블록). seq는 지금 페이지 순번으로 채워 준다. 2026-12-09 추가.
 
 ##### Types
 ```
 MetadataDocument {
   "biblio": Biblio,
   "blocks": MetadataBlock[],
+}
+
+MetadataCheck {
+  "pageId": number | null,
+  "seq": number | null,  // capture order
+  "kind": string | null,
+  "why": string | null,
+  "blockId": string | null,
 }
 
 BookJob {
@@ -2669,14 +2747,22 @@ Biblio {
 
 MetadataBlock {
   "id": string,
-  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted",
-  "level": number | null,  // 1-3
+  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted" | "list_item" | "quote" | "poem" | "sidebar" | "table" | "caption",
+  "level": number | null,  // 1-6
   "text": string | null,
   "pageNo": string | null,
   "blank": boolean,
   "value": string | null,
+  "listType": "bullet" | "number" | null,
+  "table": MetadataTable | null,
   "needsCheck": boolean,
   "editedByHuman": boolean,
+}
+
+MetadataTable {
+  "headerRow": boolean,
+  "headerCol": boolean,
+  "rows": array[],
 }
 ```
 
@@ -2717,6 +2803,7 @@ None
   "createdAt": string(datetime) | null,
   "document": MetadataDocument | null,
   "needsCheckCount": number,
+  "checks": MetadataCheck[],
   "job": BookJob | null,
 }
 ```
@@ -2735,12 +2822,23 @@ None
 - 주인만. 책이 METADATA_REVIEW일 때만 (최종 확인 중이면 먼저 검수 화면으로 되돌리기(return)를 해야 함).
 - baseVersion이 최신이 아니면 409 VERSION_CONFLICT + 최신 버전 정보.
 - 덮어쓰지 않고 HUMAN 버전을 새로 추가 (SVR-014 수정본을 새 버전으로 저장). 기준 버전과 달라진 블록은 서버가 editedByHuman=true로 표시해, 규칙을 다시 돌려도 덮어쓰지 않게 한다 (6.5).
+- listType은 list_item에만, table은 table 블록에만 (table 블록은 필수). 어기면 400 INVALID_INPUT (fields document.blocks[n]).
+- 워커가 남긴 checks는 새 버전에도 이어 간다 (블록을 가리키는 것은 그 블록이 남아 있을 때만). 요청에는 checks를 보내지 않는다.
+- 블록이 실제로 바뀐 쪽은 쪽 구조 확인(structure-review)이 풀린다.
 
 ##### Types
 ```
 MetadataDocument {
   "biblio": Biblio,
   "blocks": MetadataBlock[],
+}
+
+MetadataCheck {
+  "pageId": number | null,
+  "seq": number | null,  // capture order
+  "kind": string | null,
+  "why": string | null,
+  "blockId": string | null,
 }
 
 BookJob {
@@ -2761,14 +2859,130 @@ Biblio {
 
 MetadataBlock {
   "id": string,
-  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted",
-  "level": number | null,  // 1-3
+  "type": "section" | "page_mark" | "heading" | "paragraph" | "illustration_omitted" | "list_item" | "quote" | "poem" | "sidebar" | "table" | "caption",
+  "level": number | null,  // 1-6
   "text": string | null,
   "pageNo": string | null,
   "blank": boolean,
   "value": string | null,
+  "listType": "bullet" | "number" | null,
+  "table": MetadataTable | null,
   "needsCheck": boolean,
   "editedByHuman": boolean,
+}
+
+MetadataTable {
+  "headerRow": boolean,
+  "headerCol": boolean,
+  "rows": array[],
+}
+```
+
+---
+
+#### reviewPageStructure
+
+`POST /api/v1/pages/{pageId}/structure-review`
+
+쪽 구조 확인·확인 해제 (구조 검수, 구조가 바뀐 쪽은 자동 해제)
+
+- **Auth**: PRODUCER
+- **Client**: WEB
+- **Requirements**: SVR-014, WEB-012
+
+##### URL Params
+- `pageId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "checked": boolean,
+  "metadataVersion": number,
+}
+```
+
+##### Success Response
+**200** 저장한 확인 상태
+```json
+{
+  "pageId": number,
+  "seq": number,  // capture order
+  "checked": boolean,
+  "checkedBy": { "id": number, "name": string } | null,
+  "checkedAt": string(datetime) | null,
+  "metadataVersion": number | null,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | PAGE_NOT_FOUND | 페이지를 찾을 수 없습니다 |
+| 409 | VERSION_CONFLICT | 다른 사용자가 먼저 수정했습니다. 최신 내용을 확인해 주세요 (최신 버전은 3입니다) |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
+
+##### Memo
+- 주인만. 책이 METADATA_REVIEW(구조 검수)일 때만 (아니면 409 INVALID_STATE). 2026-12-09 추가.
+- OCR 쪽 판정(review)과 따로 저장한다. 판정은 촬영 단계에서 쪽 상태·진행률을 바꾸지만, 구조 확인은 구조 검수 단계의 표시일 뿐 쪽 상태를 바꾸지 않는다.
+- metadataVersion은 확인할 때 본 구조 버전. 최신 버전이 아니면 409 VERSION_CONFLICT + 최신 버전 정보 (다른 곳에서 고친 구조를 보지 않고 확인하는 일 방지).
+- checked=true면 확인한 사람·시각·버전을 기록(이미 확인했으면 덮어씀), false면 확인을 푼다.
+- 구조를 저장(PUT /books/{bookId}/metadata)할 때 블록이 실제로 바뀐 쪽만 확인이 풀린다. 쪽은 page_mark로 나눈다: n번째 page_mark부터 다음 page_mark 앞까지가 n번째 페이지(순번 순). 첫 page_mark 앞의 블록은 첫 페이지, 페이지 수보다 많은 page_mark 뒤의 블록은 마지막 페이지로 친다. needsCheck만 바뀐 것은 바뀐 것으로 보지 않는다.
+
+---
+
+#### listStructureReviews
+
+`GET /api/v1/books/{bookId}/structure-reviews`
+
+책 전체 쪽의 구조 확인 조회
+
+- **Auth**: PRODUCER, ADMIN
+- **Client**: WEB
+- **Requirements**: SVR-014, WEB-012
+
+##### URL Params
+- `bookId`: number
+
+##### Query Strings
+None
+
+##### Body
+None
+
+##### Success Response
+**200** 쪽별 구조 확인
+```json
+{
+  "items": StructureReview[],
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+
+##### Memo
+- 주인, 관리자. 단계와 관계없이 책의 모든 페이지를 순번 순으로 준다 (확인 안 한 쪽은 checked=false). 2026-12-09 추가.
+- 웹은 구조 검수 화면에 들어갈 때와 쪽 목록을 갱신할 때 읽는다.
+
+##### Types
+```
+StructureReview {
+  "pageId": number,
+  "seq": number,  // capture order
+  "checked": boolean,
+  "checkedBy": { "id": number, "name": string } | null,
+  "checkedAt": string(datetime) | null,
+  "metadataVersion": number | null,
 }
 ```
 
@@ -2911,7 +3125,7 @@ None
 ##### Memo
 - 주인(프로젝트 주인)만. 책이 FINAL_REVIEW일 때만. 1차는 기관 담당자 한 명이 제작과 최종 승인을 모두 맡는다 (사람별 업무 배정은 이후 과제).
 - bookFileVersion은 제작 담당자가 미리보기로 확인한 완성 파일 버전. 최신 파일과 다르면 409 BOOK_FILE_CHANGED (확인하지 않은 파일을 승인하는 일 방지).
-- 승인자·시각을 기록하고 COMPLETED로 변경 (SVR-015, WEB-013 최종 완료). 이후 내보내기 가능.
+- 승인자·시각을 책과 승인한 완성 파일(book_files.approved_*)에 기록하고 COMPLETED로 변경 (SVR-015, WEB-013 최종 완료). 이후 내보내기 가능.
 
 ##### Types
 ```
@@ -3007,6 +3221,108 @@ None
 - 주인(프로젝트 주인)만. 책이 FINAL_REVIEW일 때만. METADATA_REVIEW로 되돌린다 (WEB-013 검수 화면 복귀).
 - 최종 확인 중 고칠 곳을 발견했을 때 쓴다. 요청 본문은 없다 (같은 사람이 고치므로 사유 메일을 보내지 않음).
 - 제작 담당자는 DAISY 구조를 고친 뒤 다시 HWP 변환을 요청한다.
+
+##### Types
+```
+BookStatus =
+  | "CAPTURING"
+  | "METADATA_RUNNING"
+  | "METADATA_REVIEW"
+  | "CONVERTING"
+  | "FINAL_REVIEW"
+  | "COMPLETED"
+
+Progress {
+  "totalPages": number,
+  "verifiedPages": number,
+  "percent": number,  // 0-100
+}
+
+BookJob {
+  "type": "METADATA" | "HWP_EXPORT",
+  "status": "PENDING" | "RUNNING" | "FAILED",
+  "lastError": string | null,
+}
+```
+
+---
+
+#### reopenBook
+
+`POST /api/v1/books/{bookId}/reopen`
+
+완료한 책 다시 열기 → 구조 검수 (주인, 예전 파일·승인 기록 보존)
+
+- **Auth**: PRODUCER
+- **Client**: WEB
+- **Requirements**: SVR-015, WEB-013
+
+##### URL Params
+- `bookId`: number
+
+##### Query Strings
+None
+
+##### Body
+```json
+{
+  "reason": string,  // max 500
+}
+```
+
+##### Success Response
+**200** 다시 열림 (METADATA_REVIEW)
+```json
+{
+  "id": number,
+  "projectId": number,
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "publishYear": number | null,  // 1000-2100
+  "coverUrl": string(url) | null,  // presigned, 5 min
+  "status": BookStatus,
+  "progress": Progress,
+  "createdAt": string(datetime),
+  "updatedAt": string(datetime),
+  "projectName": string,
+  "owner": { "id": number, "name": string },
+  "isbn": string | null,
+  "pageCounts": {
+    "UPLOADED": number,
+    "OCR_DONE": number,
+    "PROOF_DONE": number,
+    "VERIFIED": number,
+    "RETAKE_REQUESTED": number,
+    "CORRECTION_PENDING": number,
+  },
+  "currentJob": BookJob | null,
+  "latestMetadataVersion": number | null,
+  "latestBookFile": {
+    "version": number,
+    "format": "HWP" | "HWPX",
+    "createdAt": string(datetime),
+  } | null,
+  "finalApprovedBy": { "id": number, "name": string } | null,
+  "finalApprovedAt": string(datetime) | null,
+}
+```
+
+##### Error Response
+| Status | Code | 설명 |
+| --- | --- | --- |
+| 400 | INVALID_INPUT | 입력값이 올바르지 않습니다 |
+| 401 | UNAUTHORIZED, TOKEN_EXPIRED, TOKEN_INVALID | 인증·권한 공통 |
+| 403 | NOT_APPROVED, ACCOUNT_REJECTED, FORBIDDEN | 인증·권한 공통 |
+| 404 | BOOK_NOT_FOUND | 책을 찾을 수 없습니다 |
+| 409 | INVALID_STATE | 현재 진행 단계에서는 할 수 없는 작업입니다 |
+
+##### Memo
+- 주인(프로젝트 주인)만. 책이 COMPLETED일 때만 (아니면 409 INVALID_STATE). 2026-12-09 추가.
+- 최종 완료한 책에서 고칠 곳을 발견했을 때 METADATA_REVIEW(구조 검수)로 되돌린다. 고친 뒤에는 다시 build → final-approve로 새 파일을 만들고 승인한다.
+- 예전 완성 파일과 그 승인 기록(book_files.approved_*)은 남는다. 책의 finalApprovedBy·finalApprovedAt은 마지막 승인 기록으로 그대로 둔다.
+- 다시 연 책도 완료했던 책이라 삭제는 관리자만, 주인이 탈퇴해도 남는다. 다시 연 동안은 내보내기(export)가 안 된다 (COMPLETED에서만).
+- reason은 기록용 (서버 로그에 남김, 응답에는 없음). 메일 없음.
 
 ##### Types
 ```

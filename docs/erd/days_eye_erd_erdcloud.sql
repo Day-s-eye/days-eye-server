@@ -157,13 +157,20 @@ CREATE TABLE `job_attempts` (
 	`error_message`	TEXT	NULL
 );
 
+CREATE TABLE `page_structure_reviews` (
+	`page_id`	BIGINT	NOT NULL,
+	`metadata_version`	INT	NOT NULL	COMMENT '확인할 때 본 구조 버전 (metadata_versions.version)',
+	`checked_by`	BIGINT	NOT NULL,
+	`checked_at`	DATETIME	NOT NULL
+);
+
 CREATE TABLE `metadata_versions` (
 	`id`	BIGINT	NOT NULL,
 	`book_id`	BIGINT	NOT NULL,
 	`version`	INT	NOT NULL	COMMENT '책 안에서 1부터. 수정할 때마다 +1',
 	`source`	VARCHAR(30)	NOT NULL	COMMENT '[RULE|HUMAN] RULE = 워커 생성, HUMAN = 검수자 수정본',
 	`base_version`	INT	NULL	COMMENT 'HUMAN 수정 시 기준 버전 (SVR-014 충돌 검사)',
-	`s3_key`	VARCHAR(512)	NOT NULL	COMMENT '블록 단위 json',
+	`s3_key`	VARCHAR(512)	NOT NULL	COMMENT '블록 단위 json (biblio, blocks, 워커가 남긴 checks)',
 	`job_id`	BIGINT	NULL	COMMENT 'RULE일 때 만든 작업',
 	`created_by`	BIGINT	NULL	COMMENT 'HUMAN일 때 고친 사람',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
@@ -177,6 +184,8 @@ CREATE TABLE `book_files` (
 	`format`	VARCHAR(30)	NOT NULL	COMMENT '[HWP|HWPX] HWP 또는 HWPX (형식 미정이라 컬럼으로 둠)',
 	`s3_key`	VARCHAR(512)	NOT NULL,
 	`job_id`	BIGINT	NULL	COMMENT '변환한 작업',
+	`approved_by`	BIGINT	NULL	COMMENT '이 파일을 최종 승인한 사람 (서버가 기록, 2026-12-09)',
+	`approved_at`	DATETIME	NULL	COMMENT '최종 승인 시각. 완료 후 다시 열어(reopen) 새 파일을 승인해도 예전 파일의 기록은 남음',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -212,6 +221,7 @@ ALTER TABLE `page_images` ADD CONSTRAINT `PK_PAGE_IMAGES` PRIMARY KEY (`id`);
 ALTER TABLE `page_texts` ADD CONSTRAINT `PK_PAGE_TEXTS` PRIMARY KEY (`id`);
 ALTER TABLE `jobs` ADD CONSTRAINT `PK_JOBS` PRIMARY KEY (`id`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `PK_JOB_ATTEMPTS` PRIMARY KEY (`id`);
+ALTER TABLE `page_structure_reviews` ADD CONSTRAINT `PK_PAGE_STRUCTURE_REVIEWS` PRIMARY KEY (`page_id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `PK_METADATA_VERSIONS` PRIMARY KEY (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `PK_BOOK_FILES` PRIMARY KEY (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `PK_EXPORT_LOGS` PRIMARY KEY (`id`);
@@ -250,12 +260,15 @@ ALTER TABLE `jobs` ADD CONSTRAINT `FK_books_TO_jobs_1` FOREIGN KEY (`book_id`) R
 ALTER TABLE `jobs` ADD CONSTRAINT `FK_pages_TO_jobs_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`);
 ALTER TABLE `jobs` ADD CONSTRAINT `FK_page_images_TO_jobs_1` FOREIGN KEY (`image_id`) REFERENCES `page_images` (`id`);
 ALTER TABLE `job_attempts` ADD CONSTRAINT `FK_jobs_TO_job_attempts_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
+ALTER TABLE `page_structure_reviews` ADD CONSTRAINT `FK_pages_TO_page_structure_reviews_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`);
+ALTER TABLE `page_structure_reviews` ADD CONSTRAINT `FK_users_TO_page_structure_reviews_1` FOREIGN KEY (`checked_by`) REFERENCES `users` (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_books_TO_metadata_versions_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_jobs_TO_metadata_versions_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
 ALTER TABLE `metadata_versions` ADD CONSTRAINT `FK_users_TO_metadata_versions_1` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `FK_books_TO_book_files_1` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `FK_metadata_versions_TO_book_files_1` FOREIGN KEY (`metadata_version_id`) REFERENCES `metadata_versions` (`id`);
 ALTER TABLE `book_files` ADD CONSTRAINT `FK_jobs_TO_book_files_1` FOREIGN KEY (`job_id`) REFERENCES `jobs` (`id`);
+ALTER TABLE `book_files` ADD CONSTRAINT `FK_users_TO_book_files_1` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `FK_book_files_TO_export_logs_1` FOREIGN KEY (`book_file_id`) REFERENCES `book_files` (`id`);
 ALTER TABLE `export_logs` ADD CONSTRAINT `FK_users_TO_export_logs_1` FOREIGN KEY (`exported_by`) REFERENCES `users` (`id`);
 ALTER TABLE `notification_logs` ADD CONSTRAINT `FK_users_TO_notification_logs_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);

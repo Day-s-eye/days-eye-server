@@ -39,6 +39,7 @@ groups:
       - { name: updateBook, method: PATCH, path: '/books/{bookId}', auth: PRODUCER, clients: [APP, WEB], desc: '도서 정보 수정', reqs: [SVR-006, APP-004, WEB-005] }
       - { name: deleteBook, method: DELETE, path: '/books/{bookId}', auth: 'PRODUCER,ADMIN', clients: [APP, WEB], desc: '책 삭제 (삭제 표시 방식, 완료 도서는 관리자만)', reqs: [SVR-006, WEB-008] }
       - { name: uploadBookCover, method: PUT, path: '/books/{bookId}/cover', auth: PRODUCER, clients: [WEB], desc: '표지 이미지 업로드', reqs: [WEB-005] }
+      - { name: deleteBookCover, method: DELETE, path: '/books/{bookId}/cover', auth: PRODUCER, clients: [WEB], desc: '표지 이미지 삭제 (기본 표지로)', reqs: [WEB-005] }
       - { name: moveBooks, method: POST, path: '/projects/{projectId}/books/move', auth: PRODUCER, clients: [WEB], desc: '책을 다른 프로젝트로 옮기기 (여러 권 한 번에, 전부 또는 하나도 안 옮김)', reqs: [SVR-006, WEB-003] }
 
   - name: 페이지
@@ -61,9 +62,12 @@ groups:
       - { name: completeVerification, method: POST, path: '/books/{bookId}/verify-complete', auth: PRODUCER, clients: [WEB], desc: '검증 완료 → 메타데이터 작업 등록', reqs: [SVR-013, SVR-018, WEB-012] }
       - { name: getMetadata, method: GET, path: '/books/{bookId}/metadata', auth: 'PRODUCER,ADMIN', clients: [WEB], desc: '최신 DAISY 구조 (블록 json)', reqs: [SVR-014, WEB-009, WEB-012, WEB-013] }
       - { name: updateMetadata, method: PUT, path: '/books/{bookId}/metadata', auth: PRODUCER, clients: [WEB], desc: 'DAISY 구조 수정 (새 버전, 버전 충돌 검사)', reqs: [SVR-014, WEB-012] }
+      - { name: reviewPageStructure, method: POST, path: '/pages/{pageId}/structure-review', auth: PRODUCER, clients: [WEB], desc: '쪽 구조 확인·확인 해제 (구조 검수, 구조가 바뀐 쪽은 자동 해제)', reqs: [SVR-014, WEB-012] }
+      - { name: listStructureReviews, method: GET, path: '/books/{bookId}/structure-reviews', auth: 'PRODUCER,ADMIN', clients: [WEB], desc: '책 전체 쪽의 구조 확인 조회', reqs: [SVR-014, WEB-012] }
       - { name: buildBook, method: POST, path: '/books/{bookId}/build', auth: PRODUCER, clients: [WEB], desc: 'HWP 변환 작업 등록 (실패 시 재요청)', reqs: [SVR-015, SVR-018, WEB-012] }
       - { name: approveBook, method: POST, path: '/books/{bookId}/final-approve', auth: PRODUCER, clients: [WEB], desc: '최종 승인 → 완료 (주인)', reqs: [SVR-015, WEB-013] }
       - { name: returnToReview, method: POST, path: '/books/{bookId}/return', auth: PRODUCER, clients: [WEB], desc: '최종 확인에서 DAISY 검수로 복귀 (주인)', reqs: [WEB-013] }
+      - { name: reopenBook, method: POST, path: '/books/{bookId}/reopen', auth: PRODUCER, clients: [WEB], desc: '완료한 책 다시 열기 → 구조 검수 (주인, 예전 파일·승인 기록 보존)', reqs: [SVR-015, WEB-013] }
       - { name: exportBook, method: GET, path: '/books/{bookId}/export', auth: 'PRODUCER,ADMIN', clients: [WEB], desc: '완성 파일 다운로드 URL + 다운로드 기록', reqs: [SVR-016, WEB-006] }
 
   - name: 도서 검색
